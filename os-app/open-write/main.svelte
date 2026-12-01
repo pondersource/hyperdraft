@@ -25,8 +25,6 @@ import OLSKTransport from 'OLSKTransport';
 import zerodatawrap from 'zerodatawrap';
 import { driveStorage } from '../../atomic/drive-storage.mjs';
 
-export let KVCAtomic = null;
-
 const mod = {
 
 	// VALUE
@@ -1128,7 +1126,8 @@ const mod = {
 
 };
 
-import { onMount } from 'svelte';
+import { getContext, onMount } from 'svelte';
+const KVCAtomic = getContext('hyperdraft:atomic-host');
 onMount(mod.LifecycleModuleWillMount);
 
 import OLSKCatalog from 'OLSKCatalog';

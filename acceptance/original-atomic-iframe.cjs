@@ -66,10 +66,10 @@ async function run() {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let browser;
+  const errors = [];
   try {
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
-    const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => {
       if (message.type() === 'error') errors.push(message.text());
@@ -92,6 +92,9 @@ async function run() {
     assert.match(await editor.evaluate(el => el.CodeMirror.getValue()), /\[\[Legacy note\]\]/);
     assert.deepEqual(errors, [], errors.join('\n'));
     await page.screenshot({ path: path.join(folder, 'hyperdraft-atomic-editor.png') });
+  } catch (error) {
+    if (!errors.length) throw error;
+    throw new Error(errors.join('\n'), { cause: error });
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

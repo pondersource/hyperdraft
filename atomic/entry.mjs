@@ -119,7 +119,7 @@ export async function view({ root, store }) {
 
   function mount() {
     component?.$destroy();
-    component = new Hyperdraft({ target, props: { KVCAtomic: host } });
+    component = new Hyperdraft({ target, context: new Map([['hyperdraft:atomic-host', host]]) });
   }
   mount();
 }
