@@ -11,3 +11,6 @@ node_modules
 # LOCAL
 .env*
 !.env-sample
+
+# Built by the Atomic Drive release workflow
+/atomic/hyperdraft-0.2.0.js

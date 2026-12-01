@@ -1,5 +1,6 @@
 <script>
 export let KVCWriteDetailItem;
+export let KVCWriteDetailHost = null;
 export let KVCWriteDetailItemIsRootPage = false;
 export let KVCWriteDetailConnected = false;
 export let KVCWriteDetailPublicURLFor;
@@ -269,7 +270,7 @@ $: refreshPublicURL(KVCWriteDetailConnected && KVCWriteDetailItem && KVCNote.KVC
 	</div>
 
 	<div class="OLSKToolbarElementGroup">
-		{#if !KVCWriteDetailConnected }
+		{#if !KVCWriteDetailConnected && !KVCWriteDetailHost }
 			<button class="KVCWriteDetailToolbarConnectButton OLSKDecorButtonNoStyle OLSKDecorTappable OLSKToolbarButton" title={ OLSKLocalized('KVCWriteDetailToolbarPublishButtonText') } on:click={ () => window.confirm(OLSKLocalized('OLSKRemoteStorageConnectConfirmText')) && KVCWriteDetailDispatchConnect() }>
 				<div class="KVCWriteDetailToolbarConnectButtonImage">{@html _KVCWritePublish }</div>
 			</button>
@@ -317,7 +318,7 @@ $: refreshPublicURL(KVCWriteDetailConnected && KVCWriteDetailItem && KVCNote.KVC
 			</button>
 		{/if}
 
-		<button class="KVCWriteDetailToolbarDiscardButton OLSKDecorButtonNoStyle OLSKDecorTappable OLSKToolbarButton" title={ OLSKLocalized('KVCWriteDetailToolbarDiscardButtonText') } on:click={ () => window.confirm(OLSKLocalized('OLSKWordingConfirmText')) && KVCWriteDetailDispatchDiscard() }>
+		<button class="KVCWriteDetailToolbarDiscardButton OLSKDecorButtonNoStyle OLSKDecorTappable OLSKToolbarButton" title={ OLSKLocalized('KVCWriteDetailToolbarDiscardButtonText') } on:click={ async () => (KVCWriteDetailHost ? await KVCWriteDetailHost.confirm(OLSKLocalized('OLSKWordingConfirmText')) : window.confirm(OLSKLocalized('OLSKWordingConfirmText'))) && KVCWriteDetailDispatchDiscard() }>
 			<div class="KVCWriteDetailToolbarDiscardButtonImage">{@html _OLSKSharedDiscard }</div>
 		</button>
 	</div>
@@ -328,6 +329,7 @@ $: refreshPublicURL(KVCWriteDetailConnected && KVCWriteDetailItem && KVCNote.KVC
 <KVCWriteInput
 	KVCWriteInputItem={ KVCWriteDetailItem }
 	KVCWriteInputKey={ 'KVCNoteBody' }
+	KVCWriteInputOpenExternal={ KVCWriteDetailHost?.openExternal }
 	KVCWriteInputDispatchHeaderTokens={ mod.KVCWriteInputDispatchHeaderTokens }
 	KVCWriteInputDispatchUpdate={ mod.KVCWriteInputDispatchUpdate }
 	KVCWriteInputDispatchOpen={ mod.KVCWriteInputDispatchOpen }

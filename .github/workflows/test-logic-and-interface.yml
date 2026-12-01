@@ -19,7 +19,21 @@ jobs:
       run: OLSK_ROLLUP_SCAFFOLD_CI=1 npm run build
     - name: Test logic
       run: npm run test -- --ci
-    - run: node --test acceptance/atomic-view.test.cjs
+    - name: Build Atomic Drive view
+      run: npm run build:atomic
+    - name: Check Atomic view and storage adapter
+      run: node --test acceptance/atomic-view.test.cjs acceptance/drive-storage.test.mjs
+    - name: Fingerprint the Atomic view
+      run: |
+        printf 'sha384-' > atomic/hyperdraft-0.2.0.sri
+        openssl dgst -sha384 -binary atomic/hyperdraft-0.2.0.js | openssl base64 -A >> atomic/hyperdraft-0.2.0.sri
+    - name: Upload the Atomic candidate
+      uses: actions/upload-artifact@v4
+      with:
+        name: hyperdraft-atomic-view
+        path: |
+          atomic/hyperdraft-0.2.0.js
+          atomic/hyperdraft-0.2.0.sri
     - name: Test interface
       run: npx start-server-and-test start 3000 'olsk-spec-ui --ci'
       env:
