@@ -66,10 +66,11 @@ async function run() {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let browser;
+  let page;
   const errors = [];
   try {
     browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => {
       if (message.type() === 'error') errors.push(message.text());
@@ -77,7 +78,8 @@ async function run() {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     const frame = page.frameLocator('iframe');
     const create = frame.locator('.KVCWriteCreateButton');
-    const first = frame.getByText('Legacy note', { exact: true });
+    await frame.locator('.KVCWrite:not(.OLSKIsLoading)').waitFor();
+    const first = frame.locator('.OLSKCollectionItem').filter({ hasText: 'Legacy note' });
     await first.click({ timeout: 20_000 });
     const editor = frame.locator('.CodeMirror');
     await editor.waitFor({ timeout: 10_000 });
@@ -93,8 +95,27 @@ async function run() {
     assert.deepEqual(errors, [], errors.join('\n'));
     await page.screenshot({ path: path.join(folder, 'hyperdraft-atomic-editor.png') });
   } catch (error) {
-    if (!errors.length) throw error;
-    throw new Error(errors.join('\n'), { cause: error });
+    if (page) {
+      const details = await page.frameLocator('iframe').locator('body').evaluate(body => ({
+        screen: body.ownerDocument.defaultView.innerWidth,
+        rows: [...body.querySelectorAll('.OLSKCollectionItem')].map(element => ({
+          label: element.textContent.trim(),
+          classes: element.className,
+        })),
+        detail: [...body.querySelectorAll('.OLSKCatalogDetail,.KVCWriteDetail,.KVCWriteInput,.CodeMirror,textarea')].map(element => ({
+          tag: element.tagName,
+          classes: element.className,
+          height: element.getBoundingClientRect().height,
+          width: element.getBoundingClientRect().width,
+          display: body.ownerDocument.defaultView.getComputedStyle(element).display,
+          visibility: body.ownerDocument.defaultView.getComputedStyle(element).visibility,
+        })),
+        alerts: [...body.querySelectorAll('[role=alert]')].map(element => element.textContent),
+      })).catch(() => undefined);
+      console.error(JSON.stringify({ errors, details }, null, 2));
+      await page.screenshot({ path: path.join(folder, 'hyperdraft-atomic-editor.png') }).catch(() => {});
+    }
+    throw error;
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

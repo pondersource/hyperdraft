@@ -40,6 +40,13 @@ jobs:
           atomic/hyperdraft-0.2.0.js
           atomic/hyperdraft-0.2.0.sri
           atomic/hyperdraft-atomic-editor.png
+    - name: Upload the failed browser screen
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: hyperdraft-browser-failure
+        path: atomic/hyperdraft-atomic-editor.png
+        if-no-files-found: ignore
     - name: Test interface
       run: npx start-server-and-test start 3000 'olsk-spec-ui --ci'
       env:
