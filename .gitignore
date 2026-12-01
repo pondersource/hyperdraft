@@ -14,3 +14,5 @@ node_modules
 
 # Built by the Atomic Drive release workflow
 /atomic/hyperdraft-0.2.0.js
+
+/atomic/hyperdraft-atomic-editor.png

@@ -21,13 +21,13 @@ const pages = { KVCWriteRoute: 'write', KVCGuideRoute: 'guide', WKCServiceWorker
 function localConfirm(title) {
   const dialog = document.createElement('dialog');
   const form = document.createElement('form');
-  form.method = 'dialog';
   const label = document.createElement('p');
   label.textContent = title;
   form.append(label);
   for (const [value, text] of [['cancel', 'Cancel'], ['confirm', 'Confirm']]) {
     const button = document.createElement('button');
-    button.value = value;
+    button.type = 'button';
+    button.addEventListener('click', () => dialog.close(value));
     button.textContent = text;
     form.append(button);
   }
