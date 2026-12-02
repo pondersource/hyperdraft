@@ -40,11 +40,14 @@ jobs:
           npm ci
       - name: Build
         run: npm run build
+      - name: Build Atomic Drive view
+        run: npm run build:atomic
       - name: Render static pages
         run: npm run static-export
       - name: Setup Pages
         uses: actions/configure-pages@v5
-      - run: cp -R atomic .static/
+      - name: Stage versioned Atomic views
+        run: mkdir -p .static/atomic && cp atomic/hyperdraft-*.js .static/atomic/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

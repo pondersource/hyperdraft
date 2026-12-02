@@ -4,7 +4,7 @@ on: [push, pull_request]
 
 jobs:
   test-logic-and-interface:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v4
     - name: Configure Node.js
@@ -19,7 +19,34 @@ jobs:
       run: OLSK_ROLLUP_SCAFFOLD_CI=1 npm run build
     - name: Test logic
       run: npm run test -- --ci
-    - run: node --test acceptance/atomic-view.test.cjs
+    - name: Build Atomic Drive view
+      run: env -u OLSK_ROLLUP_SCAFFOLD_CI npm run build:atomic
+    - name: Check Atomic view and storage adapter
+      run: node --test acceptance/atomic-view.test.cjs acceptance/drive-storage.test.mjs
+    - name: Exercise the original editor in the Atomic sandbox
+      run: |
+        npm install --prefix "$RUNNER_TEMP/hyperdraft-browser" playwright@1.58.2
+        "$RUNNER_TEMP/hyperdraft-browser/node_modules/.bin/playwright" install --with-deps chromium
+        HYPERDRAFT_TEST_PLAYWRIGHT="$RUNNER_TEMP/hyperdraft-browser/node_modules/playwright" node acceptance/original-atomic-iframe.cjs
+    - name: Fingerprint the Atomic view
+      run: |
+        printf 'sha384-' > atomic/hyperdraft-0.2.0.sri
+        openssl dgst -sha384 -binary atomic/hyperdraft-0.2.0.js | openssl base64 -A >> atomic/hyperdraft-0.2.0.sri
+    - name: Upload the Atomic candidate
+      uses: actions/upload-artifact@v4
+      with:
+        name: hyperdraft-atomic-view
+        path: |
+          atomic/hyperdraft-0.2.0.js
+          atomic/hyperdraft-0.2.0.sri
+          atomic/hyperdraft-atomic-editor.png
+    - name: Upload the failed browser screen
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: hyperdraft-browser-failure
+        path: atomic/hyperdraft-atomic-editor.png
+        if-no-files-found: ignore
     - name: Test interface
       run: npx start-server-and-test start 3000 'olsk-spec-ui --ci'
       env:

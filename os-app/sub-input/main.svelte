@@ -1,4 +1,5 @@
 <script>
+export let KVCWriteInputOpenExternal = null;
 export let KVCWriteInputItem;
 export let KVCWriteInputKey;
 export let KVCWriteInputDispatchHeaderTokens;
@@ -140,7 +141,7 @@ const mod = {
 		}).shift();
 
 		if (url) {
-			return window.open(url, '_blank');
+			return KVCWriteInputOpenExternal ? KVCWriteInputOpenExternal(url) : window.open(url, '_blank');
 		}
 
 		const match = [

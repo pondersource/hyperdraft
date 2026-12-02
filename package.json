@@ -5,6 +5,7 @@
     "start": "olsk-express",
     "test": "olsk-spec",
     "build": "rollup --config rollup-config.js",
+    "build:atomic": "rollup --config rollup-config.atomic.js",
     "watch": "rollup --config rollup-config.js --watch",
     "static-export": "node ./static-export.js"
   },

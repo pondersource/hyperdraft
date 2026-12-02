@@ -23,6 +23,7 @@ import OLSKChain from 'OLSKChain';
 import OLSKBeacon from 'OLSKBeacon';
 import OLSKTransport from 'OLSKTransport';
 import zerodatawrap from 'zerodatawrap';
+import { driveStorage } from '../../atomic/drive-storage.mjs';
 
 const mod = {
 
@@ -112,7 +113,7 @@ const mod = {
 					});
 				});
 				
-				return saveAs(await zip.generateAsync({type: 'blob'}), mod.DataExportZIPFilename());
+				return (KVCAtomic?.download || saveAs)(await zip.generateAsync({type: 'blob'}), mod.DataExportZIPFilename());
 			},
 		}].concat(KVCWriteLogic.KVCWriteRecipes({
 			OLSKLocalized,
@@ -297,19 +298,26 @@ const mod = {
 			]);
 		}
 
-		outputData.push(...zerodatawrap.ZDRRecipes({
-			ParamMod: mod,
-			ParamSpecUI: OLSK_SPEC_UI(),
-		}));
+		if (!KVCAtomic) {
+			outputData.push(...zerodatawrap.ZDRRecipes({
+				ParamMod: mod,
+				ParamSpecUI: OLSK_SPEC_UI(),
+			}));
+		}
 
-		outputData.push(...OLSKTransport.OLSKTransportRecipes({
+		const transportRecipes = OLSKTransport.OLSKTransportRecipes({
 			OLSKLocalized,
 			OLSKTransportDispatchImportJSON: mod.OLSKTransportDispatchImportJSON,
 			OLSKTransportDispatchExportInput: mod.OLSKTransportDispatchExportInput,
 			ParamSpecUI: OLSK_SPEC_UI(),
-		}));
+		});
+		if (KVCAtomic) {
+			const exportJSON = transportRecipes.find(e => e.LCHRecipeSignature === 'OLSKTransportLauncherItemExportJSON');
+			exportJSON.LCHRecipeCallback = async () => KVCAtomic.download(new Blob([JSON.stringify(await mod.OLSKTransportDispatchExportInput())], { type: 'application/json' }), 'hyperdraft.json');
+		}
+		outputData.push(...transportRecipes);
 
-		if (mod._ValueZDRWrap.ZDRStorageProtocol === zerodatawrap.ZDRProtocolRemoteStorage()) {
+		if (!KVCAtomic && mod._ValueZDRWrap.ZDRStorageProtocol === zerodatawrap.ZDRProtocolRemoteStorage()) {
 			outputData.push(...OLSKRemoteStorage.OLSKRemoteStorageRecipes({
 				ParamStorage: mod._ValueZDRWrap.ZDRStorageClient(),
 				OLSKLocalized,
@@ -318,7 +326,9 @@ const mod = {
 			}));
 		}
 
-		outputData.push(...OLSKServiceWorker.OLSKServiceWorkerRecipes(window, mod.DataNavigator(), OLSKLocalized, OLSK_SPEC_UI()));
+		if (!KVCAtomic) {
+			outputData.push(...OLSKServiceWorker.OLSKServiceWorkerRecipes(window, mod.DataNavigator(), OLSKLocalized, OLSK_SPEC_UI()));
+		}
 
 		if (mod._KVCWriteDetail) {
 			outputData.push(...mod._KVCWriteDetail.modPublic.KVCWriteDetailRecipes());
@@ -387,7 +397,7 @@ const mod = {
 					ParamLimit: parseInt('OLSK_VERSION_LIMIT_SWAP_TOKEN'),
 				});
 
-				mod.ControlLocalVersion();
+				mod.ControlLocalVersion(inputData.KVCNoteID);
 			},
 		});
 
@@ -395,7 +405,7 @@ const mod = {
 			OLSKThrottle.OLSKThrottleSkip(mod._ValueSaveNoteThrottleMap[inputData.KVCNoteID])	
 		}
 
-		if (KVCNote.KVCNoteIsMarkedPublic(inputData)) {
+		if (!KVCAtomic && KVCNote.KVCNoteIsMarkedPublic(inputData)) {
 			OLSKThrottle.OLSKThrottleMappedTimeout(mod._ValueSavePublishThrottleMap, inputData.KVCNoteID, {
 				OLSKThrottleDuration: 1500,
 				OLSKThrottleCallback () {
@@ -409,7 +419,11 @@ const mod = {
 		}
 	},
 
-	ControlLocalVersion() {
+	ControlLocalVersion(noteID) {
+		if (KVCAtomic) {
+			return mod._ValueZDRWrap.saveVersions(noteID, mod._ValueVersionMap[noteID])?.catch(KVCAtomic.report);
+		}
+
 		OLSKThrottle.OLSKThrottleMappedTimeout(mod._ValueSaveNoteThrottleMap, 'KVC_VERSION_MAP', {
 			OLSKThrottleDuration: 50,
 			async OLSKThrottleCallback () {
@@ -565,7 +579,7 @@ const mod = {
 
 		OLSKVersion.OLSKVersionClear(mod._ValueVersionMap, (await mod._ValueZDRWrap.App.KVCNote.KVCNoteDelete(inputData)).KVCNoteID);
 
-		mod.ControlLocalVersion();
+		mod.ControlLocalVersion(inputData.KVCNoteID);
 	},
 
 	ControlRevealArchive () {
@@ -720,7 +734,7 @@ const mod = {
 
 				return Object.assign(e, {
 					LCHRecipeCallback () {
-						selected = item;
+						selected = KVCAtomic ? () => KVCAtomic.setLanguage(e.LCHRecipeSignature.split('-').pop()) : item;
 					},
 				})
 			}),
@@ -805,7 +819,7 @@ const mod = {
 			});
 		});
 		
-		return saveAs(await zip.generateAsync({type: 'blob'}), mod.DataExportZIPFilename());
+		return (KVCAtomic?.download || saveAs)(await zip.generateAsync({type: 'blob'}), mod.DataExportZIPFilename());
 	},
 
 	KVCWriteDetailDispatchDebug () {
@@ -820,7 +834,8 @@ const mod = {
 	},
 
 	KVCWriteDetailDispatchDiscard () {
-		mod.ControlNoteDiscard(mod._OLSKCatalog.modPublic.OLSKCatalogDataItemSelected());
+		const discard = mod.ControlNoteDiscard(mod._OLSKCatalog.modPublic.OLSKCatalogDataItemSelected());
+		if (KVCAtomic) discard.catch(KVCAtomic.report);
 	},
 
 	KVCWriteDetailDispatchUpdate () {
@@ -874,7 +889,7 @@ const mod = {
 
 		OLSKVersion.OLSKVersionClear(mod._ValueVersionMap, inputData.KVCNoteID);
 
-		mod.ControlLocalVersion();
+		mod.ControlLocalVersion(inputData.KVCNoteID);
 	},
 
 	ZDRSchemaDispatchSyncConflictNote (inputData) {
@@ -1043,6 +1058,10 @@ const mod = {
 	},
 
 	async SetupStorageClient() {
+		if (KVCAtomic) {
+			mod._ValueZDRWrap = await driveStorage(KVCAtomic.store, { KVCNote, KVCSetting, KVCTransport, title: KVCTemplate.KVCTemplatePlaintextTitle });
+			return;
+		}
 		RemoteStorage.Atomic.loadSDK = () => import(/* @vite-ignore */ new URL('/atomic-sdk/index.mjs', window.location.origin).href);
 		mod._ValueZDRWrap = await mod.DataStorageClient(zerodatawrap.ZDRPreferenceProtocol(zerodatawrap.ZDRProtocolRemoteStorage()));
 		mod._ValueZDRWrap.ZDRStorageClient().setApiKeys(storageApiKeys);
@@ -1061,7 +1080,7 @@ const mod = {
 	},
 
 	async SetupCatalog() {
-		if (zerodatawrap.ZDRPreferenceProtocolMigrate()) {
+		if (!KVCAtomic && zerodatawrap.ZDRPreferenceProtocolMigrate()) {
 			const client = await mod.DataStorageClient(zerodatawrap.ZDRPreferenceProtocolMigrate());
 
 			await Promise.all((await client.App.ZDRStoragePathsRecursive('/')).map(async function (e) {
@@ -1086,10 +1105,11 @@ const mod = {
 	},
 
 	SetupValueVersionsMap () {
-		mod._ValueVersionMap = OLSKLocalStorage.OLKSLocalStorageGet(window.localStorage, 'KVC_VERSION_MAP') || {};
+		mod._ValueVersionMap = KVCAtomic ? mod._ValueZDRWrap.getVersions() : OLSKLocalStorage.OLKSLocalStorageGet(window.localStorage, 'KVC_VERSION_MAP') || {};
 	},
 
 	SetupCleanup() {
+		if (KVCAtomic) return;
 		window.localStorage.removeItem('OLSK_FUND_GRANT_DATA');
 
 		return mod._ValueSettingsAll.KVCSettingFundClue && mod._ValueZDRWrap.App.KVCSetting.ZDRModelDeleteObject({
@@ -1100,12 +1120,14 @@ const mod = {
 	// LIFECYCLE
 
 	LifecycleModuleWillMount() {
-		mod.SetupEverything();
+		const setup = mod.SetupEverything();
+		if (KVCAtomic) setup.catch(KVCAtomic.report);
 	},
 
 };
 
-import { onMount } from 'svelte';
+import { getContext, onMount } from 'svelte';
+const KVCAtomic = getContext('hyperdraft:atomic-host');
 onMount(mod.LifecycleModuleWillMount);
 
 import OLSKCatalog from 'OLSKCatalog';
@@ -1176,6 +1198,7 @@ import OLSKUIAssets from 'OLSKUIAssets';
 			KVCWriteDetailItem={ OLSKCatalogItemSelected }
 			KVCWriteDetailItemIsRootPage={ OLSKCatalogItemSelected && mod.DataSetting('KVCSettingPublicRootPageID') ? OLSKCatalogItemSelected.KVCNoteID === mod.DataSetting('KVCSettingPublicRootPageID') : false }
 			KVCWriteDetailConnected={ mod._ValueCloudIdentity }
+			KVCWriteDetailHost={ KVCAtomic }
 			KVCWriteDetailPublicURLFor={ mod.KVCWriteDetailPublicURLFor }
 			KVCWriteDetailDispatchBack={ mod.KVCWriteDetailDispatchBack }
 			KVCWriteDetailDispatchJump={ mod.KVCWriteDetailDispatchJump }
@@ -1219,9 +1242,11 @@ import OLSKUIAssets from 'OLSKUIAssets';
 
 <footer class="KVCWriteViewportFooter OLSKMobileViewFooter">
 
+	{#if !KVCAtomic}
 	<div class="KVCWriteCloudToolbar OLSKToolbar OLSKToolbarJustify OLSKCommonEdgeTop" hidden={mod._ValueCloudToolbarHidden}>
 		<div id="hyperdraft-storage-widget"></div>
 	</div>
+	{/if}
 
 	<OLSKAppToolbar
 		OLSKAppToolbarDispatchApropos={ mod.OLSKAppToolbarDispatchApropos }
@@ -1231,14 +1256,15 @@ import OLSKUIAssets from 'OLSKUIAssets';
 		OLSKAppToolbarCloudConnected={ !!mod._ValueCloudIdentity }
 		OLSKAppToolbarCloudOffline={ mod._ValueCloudIsOffline }
 		OLSKAppToolbarCloudError={ !!mod._ValueCloudErrorText }
-		OLSKAppToolbarDispatchCloud={ mod.OLSKAppToolbarDispatchCloud }
+		OLSKAppToolbarDispatchCloud={ KVCAtomic ? null : mod.OLSKAppToolbarDispatchCloud }
 		OLSKAppToolbarDispatchLauncher={ mod.OLSKAppToolbarDispatchLauncher }
 		/>
 
-	<OLSKInstall />
-
-	{#if !OLSK_SPEC_UI()}
-		<OLSKServiceWorkerView OLSKServiceWorkerRegistrationRoute={ window.OLSKCanonical('WKCServiceWorkerRoute') } />
+	{#if !KVCAtomic}
+		<OLSKInstall />
+		{#if !OLSK_SPEC_UI()}
+			<OLSKServiceWorkerView OLSKServiceWorkerRegistrationRoute={ window.OLSKCanonical('WKCServiceWorkerRoute') } />
+		{/if}
 	{/if}
 </footer>
 
