@@ -57,7 +57,7 @@ module.exports = {
     format: 'es',
     inlineDynamicImports: true,
     file: path.join(__dirname, 'atomic/hyperdraft-0.2.0.js'),
-    banner: `/*! Hyperdraft, copyright (2020) Rosano Coutinho. Ponder Source modified this version for Atomic Drive.\n${fs.readFileSync(path.join(__dirname, 'LICENSE.md'), 'utf8').replaceAll('*/', '* /')}\n*/`,
+    banner: `/*! Hyperdraft, copyright (2020) Rosano Coutinho. Ponder Source modified this version for Atomic Drive.\n${fs.readFileSync(path.join(__dirname, 'LICENSE'), 'utf8').replaceAll('*/', '* /')}\n*/`,
   },
   plugins: [atomicAssets, ...config.plugins, {
     name: 'hyperdraft-inline-styles',

@@ -20,7 +20,7 @@ jobs:
     - name: Test logic
       run: npm run test -- --ci
     - name: Build Atomic Drive view
-      run: npm run build:atomic
+      run: env -u OLSK_ROLLUP_SCAFFOLD_CI npm run build:atomic
     - name: Check Atomic view and storage adapter
       run: node --test acceptance/atomic-view.test.cjs acceptance/drive-storage.test.mjs
     - name: Exercise the original editor in the Atomic sandbox
