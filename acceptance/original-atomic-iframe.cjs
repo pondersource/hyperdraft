@@ -70,7 +70,15 @@ async function run() {
   const errors = [];
   try {
     browser = await chromium.launch();
-    page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    const probe = await browser.newPage();
+    const userAgent = await probe.evaluate(() => navigator.userAgent);
+    await probe.close();
+    // OLSKSpec selects a debug textarea for HeadlessChrome. Use the normal
+    // browser identity here so this check exercises the production editor.
+    page = await browser.newPage({
+      userAgent: userAgent.replace('HeadlessChrome', 'Chrome'),
+      viewport: { width: 1200, height: 800 },
+    });
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => {
       if (message.type() === 'error') errors.push(message.text());
