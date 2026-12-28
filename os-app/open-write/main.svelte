@@ -14,6 +14,7 @@ import RemoteStorage from 'remotestoragejs';
 import Widget from 'remotestorage-widget';
 import { storageApiKeys } from '../_shared/storage-providers.js';
 import { configureProviderRedirects } from '../_shared/provider-redirects.js';
+import { openDuringLWSRedirect } from '../_shared/lws-redirect.js';
 import KVCTemplate from '../_shared/KVCTemplate/main.js';
 import OLSKString from 'OLSKString';
 import OLSKLanguageSwitcher from 'OLSKLanguageSwitcher';
@@ -1067,7 +1068,7 @@ const mod = {
 
 	DataStorageClient (inputData) {
 		return zerodatawrap.ZDRWrap({
-			ZDRParamLibrary: class extends RemoteStorage {
+			ZDRParamLibrary: class extends openDuringLWSRedirect(RemoteStorage) {
 				constructor (config) {
 					// The library removes a login link from the address.
 					const isEnabled = KVCShared.KVCSharedIsEnabled(window.localStorage, window.location.hash);
