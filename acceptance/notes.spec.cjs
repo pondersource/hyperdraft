@@ -145,6 +145,7 @@ test('a note is published as a page, changed there and taken offline again', asy
   const link = page.getByRole('link', { name: 'Public', exact: true });
   await expect(link).toBeVisible();
   const url = await link.getAttribute('href');
+  await expect.poll(() => storage.paths('/public/wikiavec/')).toHaveLength(1);
   const [path] = storage.paths('/public/wikiavec/');
   expect(url).toBe(storage.href + path);
   expect(storage.contentType(path)).toBe('text/html');
