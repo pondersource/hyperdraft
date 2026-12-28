@@ -24,9 +24,39 @@
 	height: 100%;
 }
 
+.KVCWriteConflict {
+	padding: 10px;
+	gap: 10px;
+	
+	/* @KVCWriteConflictFlexbox:Parent */
+	display: flex;
+	align-items: center;
+}
+
+.KVCWriteConflictText {
+	/* @KVCWriteConflictFlexbox:Child */
+	flex-grow: 1;
+	min-width: 0;
+
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+
+.KVCWriteConflict button {
+	/* @KVCWriteConflictFlexbox:Child */
+	flex-shrink: 0;
+}
+
 .KVCWriteCloudToolbar {
 	/* AppContainerFlexbox:Child */
 	flex-shrink: 0;
+
+	/* OLSKToolbarFlexbox:Parent */
+	align-items: flex-start;
+
+	/* leaves the buttons for notes in view */
+	max-height: 60vh;
+	overflow-y: auto;
 }
 
 /* The toolbar's own `display` would show it anyway, on top of the notes. */

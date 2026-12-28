@@ -137,6 +137,131 @@ test('a note made offline is sent later, and the newest version of a note wins',
   await expect(status(page)).toHaveText('Online');
 });
 
+const notice = page => page.locator('.KVCWriteConflict');
+
+/** Types at the end of a note, and waits until the app has saved it. */
+async function addTo(page, text) {
+  await editor(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(text);
+  await savedHere(page, text.trim());
+}
+
+test('a note that another device changed later shows that version and offers the one from here', async ({ page, storage, newDevice }) => {
+  await open(page);
+  const other = await newDevice();
+  await open(other);
+  await storage.write(shared + 'trip', { ...litewriteNote('trip', 'Trip\nTake the train', 1000), cursorPos: 4 });
+  await storage.write(shared + 'list', litewriteNote('list', 'List\nBread', 1000));
+  await storage.write(shared + 'gone', litewriteNote('gone', 'Gone elsewhere', 1000));
+
+  storage.offline = true;
+  await listItem(page, 'List').click();
+  await expect(editor(page)).toContainText('Bread');
+  await addTo(page, ' and butter');
+  await listItem(page, 'Gone').click();
+  await expect(editor(page)).toContainText('Gone elsewhere');
+  await addTo(page, ' but not here');
+  await listItem(page, 'Trip').click();
+  await expect(editor(page)).toContainText('Take the train');
+  await addTo(page, ' at nine');
+  const later = Date.now() + 60_000;
+  await storage.write(shared + 'trip', { ...litewriteNote('trip', 'Trip\nTake the bus', later), cursorPos: 7 });
+  await storage.write(shared + 'list', litewriteNote('list', 'List\nMilk', later));
+  await storage.remove(shared + 'gone');
+  storage.offline = false;
+  await storage.notify();
+
+  await expect(editor(page)).toContainText('Take the bus');
+  await expect(listItem(page, 'Trip')).toContainText('Take the bus');
+  await expect(listItem(page, 'List')).toContainText('Milk');
+  // Nobody else has this one any more, so it is stored again without asking.
+  await expect.poll(() => bodies(storage, shared).sort()).toEqual(['Gone elsewhere but not here', 'List\nMilk', 'Trip\nTake the bus']);
+  await expect(listItem(page, 'Gone')).toBeVisible();
+
+  await expect(notice(page)).toHaveCount(1);
+  const first = await notice(page).textContent();
+  const mine = first.includes('Trip') ? 'Trip' : 'List';
+  expect(first).toContain(`“${mine}” was also changed on another device. That version is shown now.`);
+  if (mine === 'List') await notice(page).getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(notice(page)).toContainText('“Trip”');
+  await notice(page).getByRole('button', { name: 'Use my version', exact: true }).click();
+  await expect(editor(page)).toContainText('Take the train at nine');
+  await expect.poll(() => storage.json(shared + 'trip')).toMatchObject({ content: 'Trip\nTake the train at nine', cursorPos: 7 });
+  await expect(listItem(other, 'Trip')).toContainText('Take the train at nine');
+  if (mine === 'Trip') {
+    await expect(notice(page)).toContainText('“List”');
+    await notice(page).getByRole('button', { name: 'OK', exact: true }).click();
+  }
+  await expect(notice(page)).toHaveCount(0);
+  expect(storage.json(shared + 'list').content).toBe('List\nMilk');
+
+  // What is typed next goes on top of the version that is shown.
+  await addTo(page, ' sharp');
+  await expect.poll(() => storage.json(shared + 'trip').content).toBe('Trip\nTake the train at nine sharp');
+  await expect(notice(other)).toHaveCount(0);
+});
+
+test('a note that was discarded here and changed elsewhere comes back', async ({ page, storage }) => {
+  await open(page);
+  await storage.write(shared + 'plans', litewriteNote('plans', 'Plans', 1000));
+  await listItem(page, 'Plans').click();
+  storage.offline = true;
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(listItem(page, 'Plans')).toHaveCount(0);
+  await storage.write(shared + 'plans', litewriteNote('plans', 'Plans for two', 2000));
+  storage.offline = false;
+  await storage.notify();
+  await expect(listItem(page, 'Plans for two')).toHaveCount(1);
+  await expect(notice(page)).toHaveCount(0);
+  await page.reload();
+  await expect(listItem(page, 'Plans for two')).toHaveCount(1);
+});
+
+test('a note in the own folder follows a conflict too', async ({ page, storage }) => {
+  await open(page);
+  const day = '2024-05-01T10:00:00.000Z';
+  const write = (id, body, date) => storage.write(`${own}2024-05-01/${id}/main`, { KVCNoteID: id, KVCNoteBody: body, KVCNoteCreationDate: day, KVCNoteModificationDate: date });
+  const read = id => storage.json(`${own}2024-05-01/${id}/main`).KVCNoteBody;
+  await write('open', 'Open here', day);
+  await write('back', 'Discarded here', day);
+  await write('gone', 'Gone elsewhere', day);
+  await write('last', 'Last here', day);
+
+  await listItem(page, 'Discarded here').click();
+  storage.offline = true;
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(listItem(page, 'Discarded here')).toHaveCount(0);
+  for (const text of ['Gone elsewhere', 'Last here', 'Open here']) {
+    await listItem(page, text).click();
+    await expect(editor(page)).toContainText(text);
+    await addTo(page, `, ${text.split(' ')[0].toLowerCase()}`);
+    await expect(listItem(page, `${text}, `)).toBeVisible();
+  }
+  const later = new Date(Date.now() + 60_000).toISOString();
+  await write('open', 'Open there', later);
+  await write('back', 'Changed there', later);
+  await write('last', 'Older there', day);
+  await storage.remove(`${own}2024-05-01/gone/main`);
+  storage.offline = false;
+  await storage.notify();
+
+  await expect(editor(page)).toContainText('Open there');
+  await expect(listItem(page, 'Changed there')).toHaveCount(1);
+  await expect(listItem(page, 'Last here, last')).toBeVisible();
+  await expect(listItem(page, 'Gone elsewhere, gone')).toBeVisible();
+  await expect.poll(() => storage.paths(own).length && read('gone')).toBe('Gone elsewhere, gone');
+  await expect.poll(() => read('last')).toBe('Last here, last');
+  await expect(notice(page)).toContainText('“Open there” was also changed on another device.');
+  expect(read('open')).toBe('Open there');
+  await notice(page).getByRole('button', { name: 'Use my version', exact: true }).click();
+  await expect(editor(page)).toContainText('Open here, open');
+  await expect.poll(() => read('open')).toBe('Open here, open');
+  await expect(notice(page)).toHaveCount(0);
+});
+
 test('a note is published as a page, changed there and taken offline again', async ({ page, storage }) => {
   await open(page);
   await writeNote(page, 'Recipe\nAdd *salt*');
@@ -184,6 +309,25 @@ test('an archived note is hidden on every device until the archive is opened', a
   await listItem(other, 'Old plans').click();
   await launch(other, 'Unarchive');
   await expect.poll(() => storage.paths('/wikiavec/')).toEqual([]);
+});
+
+test('an archive that was undone on another device meanwhile is quietly undone here', async ({ page, storage }) => {
+  const path = '/wikiavec/kvc_shared/old';
+  await open(page);
+  await storage.write(shared + 'old', litewriteNote('old', 'Old plans'));
+  await storage.write(path, { KVCNoteIsPublic: true });
+  await listItem(page, 'Old plans').click();
+  storage.offline = true;
+  await launch(page, 'Archive');
+  // The buttons are in the page, but only the launcher shows them.
+  await expect(page.getByTitle('Unarchive', { exact: true })).toHaveCount(1);
+  await savedHere(page, 'KVCNoteIsArchived');
+  await storage.write(path, { KVCNotePublicID: 'page' });
+  storage.offline = false;
+  await storage.notify();
+  await expect(page.getByTitle('Archive', { exact: true })).toHaveCount(1);
+  await expect(notice(page)).toHaveCount(0);
+  expect(storage.json(path)).toEqual({ KVCNotePublicID: 'page' });
 });
 
 test('a login from before shared notes keeps its own folder until the notes are moved', async ({ page, storage }) => {
@@ -241,6 +385,7 @@ test.describe('without a connection', () => {
     await address.fill(storage.userAddress);
     await page.locator('button.rs-connect').click();
     await expect(page.locator('.rs-widget')).toHaveClass(/rs-state-connected/);
+    await expect(page.locator('.rs-widget')).toBeHidden();
     await expect.poll(() => bodies(storage, shared)).toEqual(['Before connecting']);
   });
 
@@ -248,7 +393,18 @@ test.describe('without a connection', () => {
     await open(page);
     const storages = page.getByRole('button', { name: 'RemoteStorage', exact: true });
     await expect(storages).toBeHidden();
+    await writeNote(page, 'Still here');
     await page.getByRole('button', { name: 'Cloud', exact: true }).click();
     await expect(storages).toBeVisible();
+    // The notes can still be used, also with little room.
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await expect(page.locator('.rs-box.rs-selected').getByText('Connect your storage')).toBeInViewport({ ratio: 1 });
+    const create = page.getByTitle('Create', { exact: true });
+    await page.locator('.rs-widget').evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(e => e.finished)));
+    expect(await create.evaluate(element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })).toBe(true);
+    await expect(page.getByRole('button', { name: 'Cloud', exact: true })).toBeInViewport({ ratio: 1 });
   });
 });

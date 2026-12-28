@@ -28,3 +28,6 @@ KVCWriteLauncherItemNativeMoveText: "Déplacer mes notes vers le format utilisé
 KVCWriteLauncherItemNativeMoveConfirmText: "Toutes les anciennes notes seront déplacées vers le format que ce stockage prévoit pour les notes, afin que d’autres applications puissent les ouvrir. Les anciennes versions de Hyperdraft ne les afficheront plus. Continuer ?"
 KVCWriteLauncherItemNativeMoveStayedText: "Notes restées où elles étaient : %@. Tout leur contenu n’a pas pu être enregistré au nouvel emplacement. Vous pouvez toujours les lire et les modifier ici."
 KVCWriteNativeErrorText: "Certaines modifications sont uniquement sur cet appareil : %@"
+KVCWriteConflictText: "« %@ » a aussi été modifiée sur un autre appareil. Cette version est maintenant affichée."
+KVCWriteConflictUseMineButtonText: "Utiliser ma version"
+KVCWriteConflictDismissButtonText: "OK"

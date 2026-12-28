@@ -55,6 +55,9 @@ const mod = {
 
 	_ValueNativeErrorText: '',
 
+	// Notes that another device changed too, with the version made here.
+	_ValueConflicts: [],
+
 	_IsRunningDemo: false,
 
 	// DATA
@@ -381,6 +384,15 @@ const mod = {
 		return !!mod._ValueSaveNoteThrottleMap[inputData] || Date.now() - (mod._ValueSaveNoteDateMap[inputData] || 0) < 5000;
 	},
 
+	// Whether an edit is waiting to be stored.
+	DataIsSaving (inputData) {
+		return !!mod._ValueSaveNoteThrottleMap[inputData];
+	},
+
+	DataConflictText (inputData) {
+		return OLSKString.OLSKStringFormatted(OLSKLocalized('KVCWriteConflictText'), KVCTemplate.KVCTemplateTruncated(KVCTemplate.KVCTemplatePlaintextTitle(inputData.KVCNoteBody)) || OLSKLocalized('KVCWriteUntitledNoteText'));
+	},
+
 	DataIsMobile () {
 		return window.innerWidth <= 760;
 	},
@@ -454,6 +466,54 @@ const mod = {
 				OLSKThrottle.OLSKThrottleSkip(mod._ValueSavePublishThrottleMap[inputData.KVCNoteID])	
 			}
 		}
+	},
+
+	// Show the version that another device stored, and offer the one that was made here.
+	ControlConflictShow (inputData, mine) {
+		const publish = mod._ValueSavePublishThrottleMap[inputData.KVCNoteID];
+
+		// This would store the version made here once more.
+		if (publish) {
+			clearTimeout(publish._OLSKThrottleTimeoutID);
+			delete mod._ValueSavePublishThrottleMap[inputData.KVCNoteID];
+		}
+
+		mod.ControlNoteShow(inputData);
+
+		if (mine && mine.KVCNoteBody !== inputData.KVCNoteBody) {
+			mod.ControlConflictDismiss(inputData);
+			mod._ValueConflicts = mod._ValueConflicts.concat({
+				item: inputData,
+				body: mine.KVCNoteBody,
+			});
+		}
+	},
+
+	ControlConflictDismiss (inputData) {
+		mod._ValueConflicts = mod._ValueConflicts.filter(function (e) {
+			return e.item.KVCNoteID !== inputData.KVCNoteID;
+		});
+	},
+
+	ControlConflictUseMine ({ item, body }) {
+		mod.ControlConflictDismiss(item);
+
+		const outputData = Object.assign({}, mod._OLSKCatalog.modPublic._OLSKCatalogDataItemsAll().find(function (e) {
+			return e.KVCNoteID === item.KVCNoteID;
+		}) || item, {
+			KVCNoteBody: body,
+		});
+
+		mod.ControlNoteShow(outputData);
+		mod.ControlNoteSave(outputData);
+	},
+
+	ControlNoteShow (inputData) {
+		const isListed = mod._OLSKCatalog.modPublic._OLSKCatalogDataItemsAll().some(function (e) {
+			return e.KVCNoteID === inputData.KVCNoteID;
+		});
+
+		mod[isListed ? 'ZDRSchemaDispatchSyncUpdateNote' : 'ZDRSchemaDispatchSyncCreateNote'](inputData);
 	},
 
 	ControlLocalVersion() {
@@ -608,6 +668,8 @@ const mod = {
 	},
 	
 	async ControlNoteDiscard (inputData) {
+		mod.ControlConflictDismiss(inputData);
+
 		mod._OLSKCatalog.modPublic.OLSKCatalogRemove(inputData);
 
 		OLSKVersion.OLSKVersionClear(mod._ValueVersionMap, (await mod._ValueZDRWrap.App.KVCNote.KVCNoteDelete(inputData)).KVCNoteID);
@@ -1022,10 +1084,22 @@ const mod = {
 		mod.ControlLocalVersion();
 	},
 
-	ZDRSchemaDispatchSyncConflictNote (inputData) {
-		return setTimeout(async function () {
-			mod._OLSKCatalog.modPublic.OLSKCatalogUpdate(await mod._ValueZDRWrap.App.KVCNote.KVCNoteUpdate(OLSKRemoteStorage.OLSKRemoteStoragePostJSONParse(OLSKRemoteStorage.OLSKRemoteStorageChangeDelegateConflictSelectRecent(inputData))))
-		}, OLSK_SPEC_UI() ? 0 : 500);
+	// A note in Hyperdraft's own folder. KVCSharedListen does the same for shared notes.
+	async ZDRSchemaDispatchSyncConflictNote (inputData) {
+		const { oldValue, newValue } = OLSKRemoteStorage.OLSKRemoteStoragePostJSONParse(inputData);
+		const current = await mod._ValueZDRWrap.App.ZDRStorageReadObject(KVCNote.KVCNoteObjectPath(newValue || oldValue));
+
+		if (mod.DataIsSaving((newValue || oldValue).KVCNoteID) || current && ![oldValue, newValue].some(function (e) {
+			return e && e.KVCNoteBody === current.KVCNoteBody;
+		})) {
+			return;
+		}
+
+		if (oldValue && (!newValue || OLSKRemoteStorage.OLSKRemoteStorageChangeDelegateConflictSelectRecent(inputData) === oldValue)) {
+			return mod._OLSKCatalog.modPublic.OLSKCatalogUpdate(await mod._ValueZDRWrap.App.KVCNote.KVCNoteUpdate(oldValue));
+		}
+
+		mod.ControlConflictShow(newValue, oldValue);
 	},
 
 	async OLSKCloudFormDispatchSubmit (inputData) {
@@ -1229,6 +1303,10 @@ const mod = {
 			solidProviders: { allowAnyProvider: true }, skipInitial: true, leaveOpen: true,
 		});
 		mod._ValueStorageWidget.attach('hyperdraft-storage-widget');
+		// Most storages come back with a new page. For the others it stays in the way.
+		mod._ValueZDRWrap.ZDRStorageClient().on('connected', () => {
+			mod._ValueCloudToolbarHidden = true;
+		});
 		mod._ValueZDRWrap.ZDRStorageClient().on('pod-not-selected', () => {
 			mod._ValueCloudToolbarHidden = false;
 		});
@@ -1250,6 +1328,8 @@ const mod = {
 			ParamCreate: mod.ZDRSchemaDispatchSyncCreateNote,
 			ParamUpdate: mod.ZDRSchemaDispatchSyncUpdateNote,
 			ParamDelete: mod.ZDRSchemaDispatchSyncDeleteNote,
+			ParamConflict: mod.ControlConflictShow,
+			ParamIsSaving: mod.DataIsSaving,
 			ParamError: mod.ZDRParamDispatchError,
 			ParamStatus: mod.KVCNativeDispatchStatus,
 			ParamIsBusy: mod.DataIsTyping,
@@ -1418,6 +1498,16 @@ import OLSKUIAssets from 'OLSKUIAssets';
 {/if}
 
 <footer class="KVCWriteViewportFooter OLSKMobileViewFooter">
+
+	<div role="status">
+		{#each mod._ValueConflicts.slice(0, 1) as item (item) }
+			<div class="KVCWriteConflict OLSKToolbar OLSKCommonEdgeTop">
+				<span class="KVCWriteConflictText">{ mod.DataConflictText(item.item) }</span>
+				<button class="KVCWriteConflictUseMineButton OLSKDecorPress" on:click={ () => mod.ControlConflictUseMine(item) }>{ OLSKLocalized('KVCWriteConflictUseMineButtonText') }</button>
+				<button class="KVCWriteConflictDismissButton OLSKDecorPress" on:click={ () => mod.ControlConflictDismiss(item.item) }>{ OLSKLocalized('KVCWriteConflictDismissButtonText') }</button>
+			</div>
+		{/each}
+	</div>
 
 	<div class="KVCWriteCloudToolbar OLSKToolbar OLSKToolbarJustify OLSKCommonEdgeTop" hidden={mod._ValueCloudToolbarHidden}>
 		<div id="hyperdraft-storage-widget"></div>
