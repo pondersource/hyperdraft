@@ -21,3 +21,6 @@ KVCWriteLauncherItemRemoveCustomDomainText: Quitar dominio de Internet de encarg
 KVCWriteLauncherItemConfigureCustomTemplateText: Configurar plantilla personalizada
 KVCWriteTemplateModalTitleText: Plantilla personalizada
 KVCWriteLauncherItemRemoveCustomTemplateText: Eliminar plantilla personalizada
+KVCWriteLauncherItemSharedEnableText: Abrir y compartir notas con otras aplicaciones
+KVCWriteLauncherItemSharedMoveText: Mover mis notas a la carpeta que otras aplicaciones pueden abrir
+KVCWriteLauncherItemSharedMoveConfirmText: "Todas las notas de la carpeta propia de Hyperdraft se moverán a la carpeta que usan Litewrite y Notes Together. Las versiones anteriores de Hyperdraft ya no las mostrarán. ¿Continuar?"
