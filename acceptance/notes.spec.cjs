@@ -244,8 +244,7 @@ test.describe('without a connection', () => {
     await expect.poll(() => bodies(storage, shared)).toEqual(['Before connecting']);
   });
 
-  // Styles of the toolbar undo its `hidden` attribute. In a low window the storages then cover the notes.
-  test.fixme('the storages are only shown after clicking the cloud', async ({ page }) => {
+  test('the storages are only shown after clicking the cloud', async ({ page }) => {
     await open(page);
     const storages = page.getByRole('button', { name: 'RemoteStorage', exact: true });
     await expect(storages).toBeHidden();

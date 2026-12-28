@@ -14,7 +14,6 @@ module.exports = defineConfig({
     serviceWorkers: 'block',
     // The app leaves out its editor when the browser calls itself HeadlessChrome.
     userAgent: devices['Desktop Chrome'].userAgent,
-    // The list of storages is always open and covers the notes in a lower window.
     viewport: { width: 1280, height: 1400 },
     // Other hosts can not be reached.
     launchOptions: { args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] },

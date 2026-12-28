@@ -29,6 +29,11 @@
 	flex-shrink: 0;
 }
 
+/* The toolbar's own `display` would show it anyway, on top of the notes. */
+.KVCWriteCloudToolbar[hidden] {
+	display: none;
+}
+
 @media screen and (max-width: 760px) {
 
 .KVCWriteViewportFooter {

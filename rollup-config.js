@@ -14,9 +14,18 @@ const configurations = require('OLSKRollupScaffold').OLSKRollupScaffoldScanStart
 	}),
 });
 
+// The scaffold's version of the resolver does not know the `exports` of a package.
+const kSession = '@pondersource/notes-module/session';
+const resolveSession = {
+	name: 'resolve-session',
+	resolveId (inputData) {
+		return inputData === kSession ? require.resolve(kSession).replace(/\.cjs$/, '.js') : null;
+	},
+};
+
 module.exports = configurations.map(function (config) {
 	return Object.assign({}, config, {
-		plugins: [require('rollup-plugin-commonjs')({ include: 'node_modules/@pondersource/rs-apps/**', extensions: ['.cjs'] })].concat(config.plugins),
+		plugins: [resolveSession, require('rollup-plugin-commonjs')({ include: 'node_modules/@pondersource/rs-apps/**', extensions: ['.cjs'] })].concat(config.plugins),
 		onwarn (warning, handler) {
 			if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(warning.message);
 			config.onwarn(warning, handler);
