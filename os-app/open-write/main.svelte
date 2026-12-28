@@ -16,6 +16,7 @@ import Widget from 'remotestorage-widget';
 import { storageApiKeys } from '../_shared/storage-providers.js';
 import { configureProviderRedirects } from '../_shared/provider-redirects.js';
 import { openDuringLWSRedirect } from '../_shared/lws-redirect.js';
+import { answerForNewPages } from '../_shared/public-address.js';
 import KVCTemplate from '../_shared/KVCTemplate/main.js';
 import OLSKString from 'OLSKString';
 import OLSKLanguageSwitcher from 'OLSKLanguageSwitcher';
@@ -1220,6 +1221,7 @@ const mod = {
 	async SetupStorageClient() {
 		RemoteStorage.Atomic.loadSDK = () => import(/* @vite-ignore */ new URL('/atomic-sdk/index.mjs', window.location.origin).href);
 		mod._ValueZDRWrap = await mod.DataStorageClient(zerodatawrap.ZDRPreferenceProtocol(zerodatawrap.ZDRProtocolRemoteStorage()));
+		answerForNewPages(mod._ValueZDRWrap);
 		mod.SetupShared();
 		mod._ValueZDRWrap.ZDRStorageClient().setApiKeys(storageApiKeys);
 		configureProviderRedirects(mod._ValueZDRWrap.ZDRStorageClient(), '/write/');

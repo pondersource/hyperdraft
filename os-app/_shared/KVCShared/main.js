@@ -332,7 +332,7 @@ const mod = {
 					delete e.KVCNoteIsShared;
 					delete e.KVCNoteIsNative;
 					return e;
-				}).concat(shared, isNative() ? await native.KVCNativeList() : []);
+				}).concat(shared, native ? await native.KVCNativeList() : []);
 			},
 
 		};

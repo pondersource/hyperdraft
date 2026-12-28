@@ -73,11 +73,11 @@ const uKeep = function () {
 	};
 };
 
-const uClient = function (pod, backend = 'solid') {
+const uClient = function (pod, ...backend) {
 	const listeners = {};
 
 	return {
-		backend,
+		backend: backend.length ? backend[0] : 'solid',
 		connected: true,
 		solid: {
 			getPodURL: () => kPod,
@@ -303,6 +303,22 @@ describe('KVCNative', function test_KVCNative() {
 		await other.sync();
 		await device.sync();
 		deepEqual(device.events.slice(1).map(([type, e]) => [type, e.KVCNoteID]), [['delete', item.KVCNoteID]]);
+	});
+
+	it('reports the notes of a storage that is connected after the start', async function() {
+		const pod = uPod();
+		const other = await uDevice(pod);
+		await other.App.KVCNoteCreate({ KVCNoteBody: 'alfa' });
+		await other.sync();
+
+		const client = uClient(pod, undefined);
+		const device = await uDevice(pod, client);
+		deepEqual(await device.bodies(), []);
+		client.backend = 'solid';
+		client.emit('connected');
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await device.shared.KVCSharedIdle();
+		deepEqual(device.events.map(([type, e]) => [type, e.KVCNoteBody]), [['create', 'alfa']]);
 	});
 
 	it('does not replace the text while the person types, and keeps both versions', async function() {
