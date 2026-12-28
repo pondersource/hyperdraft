@@ -50,3 +50,6 @@ Use Node.js 22 and `npm ci`.
 - Atomic has no place for the dates of a note. They are kept with that state.
 - If a note changed in two places, both versions stay. The page on the web and the
   home page setting stay with the version that was in the storage.
+- If two devices changed the same note, the newest version wins. When that is the
+  one from the other device, Hyperdraft shows it with a notice that can bring back
+  the version made here. A note in the storage's own format keeps both versions.

@@ -349,24 +349,31 @@ const mod = {
 					return mod.KVCSharedNote(inputData, await readFields(inputData.id));
 				};
 
-				const resolve = async function (event) {
-					// rs.js has kept the remote version. Put the local one back if it is newer, or
-					// if the note was removed elsewhere while it was edited here.
-					if (event.oldValue && (!event.newValue || event.oldValue.lastEdited > event.newValue.lastEdited)) {
-						return params.ParamUpdate(await read(await notes.set(event.id, event.oldValue)));
+				// What the person types while this happens is stored in a moment, and is newer.
+				const resolve = async function ({ id, oldValue, newValue }) {
+					const current = await notes.get(id, false);
+
+					if (params.ParamIsSaving(id) || current && ![oldValue, newValue].some(function (e) {
+						return e && e.content === current.content;
+					})) {
+						return;
 					}
 
-					if (event.newValue) {
-						return params[event.oldValue ? 'ParamUpdate' : 'ParamCreate'](await read(event.newValue));
+					// rs.js has kept the remote version. Put the local one back if it is newer, or
+					// if the note was removed elsewhere while it was edited here.
+					if (oldValue && (!newValue || oldValue.lastEdited > newValue.lastEdited)) {
+						const outputData = await read(await notes.set(id, oldValue));
+						return params.ParamIsSaving(id) || params.ParamUpdate(outputData);
+					}
+
+					if (newValue) {
+						return params.ParamConflict(await read(newValue), oldValue && mod.KVCSharedNote(oldValue));
 					}
 				};
 
 				notes.on('change', async function (event) {
 					if (event.origin === 'conflict') {
-						// rs.js finishes its own handling first.
-						return setTimeout(function () {
-							resolve(event).catch(params.ParamError);
-						}, 500);
+						return resolve(event).catch(params.ParamError);
 					}
 
 					if (event.origin !== 'remote') {
@@ -386,12 +393,13 @@ const mod = {
 
 				client.on('change', async function (event) {
 					const id = event.relativePath.replace(mod.KVCSharedOwnPath(''), '');
+					const isElsewhere = ['remote', 'conflict'].includes(event.origin);
 
-					if (event.origin === 'remote' && native && event.relativePath.startsWith(KVCNative.KVCNativeOwnPath(''))) {
+					if (isElsewhere && native && event.relativePath.startsWith(KVCNative.KVCNativeOwnPath(''))) {
 						return native.KVCNativeDispatchOwnChange(event.relativePath).catch(params.ParamError);
 					}
 
-					if (event.origin !== 'remote' || id === event.relativePath) {
+					if (!isElsewhere || id === event.relativePath) {
 						return;
 					}
 

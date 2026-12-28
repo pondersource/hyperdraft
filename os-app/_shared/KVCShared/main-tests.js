@@ -237,6 +237,69 @@ describe('KVCSharedAttach', function test_KVCSharedAttach() {
 
 	});
 
+	context('conflict', function () {
+
+		const local = { title: 'alfa', content: 'alfa', lastEdited: 5 };
+		const remote = { title: 'bravo', content: 'bravo', lastEdited: 9 };
+
+		// rs.js stores the remote version before it sends the event.
+		const uConflict = async function (oldValue, newValue, params) {
+			const outputData = [];
+			let dispatch;
+
+			_mod.notes.on = (type, callback) => dispatch = callback;
+			_mod.shared.KVCSharedListen({ on () {} }, Object.assign({
+				ParamCreate: (e) => outputData.push(['create', e.KVCNoteBody]),
+				ParamUpdate: (e) => outputData.push(['update', e.KVCNoteBody]),
+				ParamConflict: (e, mine) => outputData.push(['conflict', e.KVCNoteBody, mine && mine.KVCNoteBody]),
+				ParamError: (e) => outputData.push(['error', e.message]),
+				ParamIsSaving: () => false,
+			}, params));
+
+			await dispatch({ id: 'charlie', origin: 'conflict', oldValue, newValue });
+
+			return outputData;
+		};
+
+		it('gives both versions if the other one is newer', async function() {
+			await _mod.notes.set('charlie', remote);
+			deepEqual(await uConflict(local, remote), [['conflict', 'bravo', 'alfa']]);
+			equal((await _mod.notes.get('charlie', false)).content, 'bravo');
+		});
+
+		it('gives a note that was discarded here', async function() {
+			await _mod.notes.set('charlie', remote);
+			deepEqual(await uConflict(undefined, remote), [['conflict', 'bravo', undefined]]);
+		});
+
+		it('stores a newer note again', async function() {
+			const item = Object.assign({}, local, { lastEdited: 10 });
+			await _mod.notes.set('charlie', remote);
+			deepEqual(await uConflict(item, remote), [['update', 'alfa']]);
+			equal((await _mod.notes.get('charlie', false)).content, 'alfa');
+		});
+
+		it('stores a note again that was discarded elsewhere', async function() {
+			deepEqual(await uConflict(local, undefined), [['update', 'alfa']]);
+			equal((await _mod.notes.get('charlie', false)).content, 'alfa');
+		});
+
+		it('leaves the note to a person who is typing', async function() {
+			await _mod.notes.set('charlie', remote);
+			deepEqual(await uConflict(Object.assign({}, local, { lastEdited: 10 }), remote, {
+				ParamIsSaving: () => true,
+			}), []);
+			equal((await _mod.notes.get('charlie', false)).content, 'bravo');
+		});
+
+		it('leaves a note that was stored again since', async function() {
+			await _mod.notes.set('charlie', Object.assign({}, remote, { content: 'delta' }));
+			deepEqual(await uConflict(local, remote), []);
+			equal((await _mod.notes.get('charlie', false)).content, 'delta');
+		});
+
+	});
+
 	it('rejects invalid input', async function() {
 		await rejects(_mod.App.KVCNoteCreate(null), /KVCErrorInputNotValid/);
 		await rejects(_mod.App.KVCNoteCreate({}), /KVCErrorInputNotValid/);
