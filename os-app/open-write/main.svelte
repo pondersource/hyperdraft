@@ -1176,7 +1176,7 @@ const mod = {
 
 	DataStorageClient (inputData) {
 		return zerodatawrap.ZDRWrap({
-			ZDRParamLibrary: openDuringLWSRedirect(class extends RemoteStorage {
+			ZDRParamLibrary: class extends openDuringLWSRedirect(RemoteStorage) {
 				constructor (config) {
 					// The library removes a login link from the address.
 					const isEnabled = KVCShared.KVCSharedIsEnabled(window.localStorage, window.location.hash);
@@ -1187,7 +1187,7 @@ const mod = {
 						KVCShared.KVCSharedClaim(this);
 					}
 				}
-			}),
+			},
 			ZDRParamScopes: [{
 				ZDRScopeKey: 'App',
 				ZDRScopeDirectory: 'wikiavec',

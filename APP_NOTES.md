@@ -15,6 +15,11 @@ Use Node.js 22 and `npm ci`.
 - `npm test -- --ci` for the logic tests; without `--ci` it keeps watching for
   changes
 - `node --test acceptance/atomic-view.test.cjs` for the Atomic version
+- `npm --prefix acceptance test` for the browser tests, after `npm run build`,
+  `npm ci --prefix acceptance` and
+  `npx --prefix acceptance playwright install chromium`. Most of them replace
+  rs.js with [acceptance/rs-stub](acceptance/rs-stub/README.md);
+  `remotestorage.spec.cjs` uses the real one with a local storage server.
 - For the interface tests, build with `OLSK_ROLLUP_SCAFFOLD_CI=1`; see
   [README.md](README.md)
 
