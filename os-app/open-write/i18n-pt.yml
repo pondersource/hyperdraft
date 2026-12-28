@@ -24,3 +24,7 @@ KVCWriteLauncherItemRemoveCustomTemplateText: Eliminar template personalizado
 KVCWriteLauncherItemSharedEnableText: Abrir e compartilhar notas com outros aplicativos
 KVCWriteLauncherItemSharedMoveText: Mover minhas notas para a pasta que outros aplicativos podem abrir
 KVCWriteLauncherItemSharedMoveConfirmText: "Todas as notas da pasta própria do Hyperdraft serão movidas para a pasta usada pelo Litewrite e pelo Notes Together. As versões antigas do Hyperdraft não as mostrarão mais. Continuar?"
+KVCWriteLauncherItemNativeMoveText: "Mover minhas notas para o formato que outros aplicativos deste armazenamento usam"
+KVCWriteLauncherItemNativeMoveConfirmText: "Todas as notas antigas serão movidas para o formato que este armazenamento tem para notas, para que outros aplicativos possam abri-las. As versões antigas do Hyperdraft não as mostrarão mais. Continuar?"
+KVCWriteLauncherItemNativeMoveStayedText: "Notas que ficaram onde estavam: %@. Nem tudo nelas pôde ser salvo no novo lugar. Você ainda pode ler e editar essas notas aqui."
+KVCWriteNativeErrorText: "Algumas alterações estão apenas neste dispositivo: %@"

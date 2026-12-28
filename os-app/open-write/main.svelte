@@ -5,6 +5,7 @@ import KVCNote from '../_shared/KVCNote/main.js';
 import KVCSetting from '../_shared/KVCSetting/main.js';
 import KVCTransport from '../_shared/KVCTransport/main.js';
 import KVCShared from '../_shared/KVCShared/main.js';
+import KVCNative from '../_shared/KVCNative/main.js';
 import { OLSK_SPEC_UI } from 'OLSKSpec';
 import OLSKRemoteStorage from 'OLSKRemoteStorage';
 import OLSKObject from 'OLSKObject';
@@ -37,7 +38,7 @@ const mod = {
 	async ValueSetting (param1, param2) {
 		await mod._ValueZDRWrap.App.KVCSetting.ZDRModelWriteObject({
 			KVCSettingKey: param1,
-			KVCSettingValue: param2,
+			KVCSettingValue: param1 === 'KVCSettingPublicRootPageID' && mod._ValueShared ? await mod._ValueShared.KVCSharedStoredID(param2) : param2,
 		});
 
 		mod._ValueSettingsAll[param1] = param2;
@@ -48,6 +49,10 @@ const mod = {
 	_ValueSaveNoteThrottleMap: {},
 
 	_ValueSavePublishThrottleMap: {},
+
+	_ValueSaveNoteDateMap: {},
+
+	_ValueNativeErrorText: '',
 
 	_IsRunningDemo: false,
 
@@ -133,18 +138,16 @@ const mod = {
 			},
 		}, {
 			LCHRecipeSignature: 'KVCWriteLauncherItemSharedMove',
-			LCHRecipeName: OLSKLocalized('KVCWriteLauncherItemSharedMoveText'),
+			LCHRecipeName: OLSKLocalized(mod.DataIsNative() ? 'KVCWriteLauncherItemNativeMoveText' : 'KVCWriteLauncherItemSharedMoveText'),
 			LCHRecipeCallback: function KVCWriteLauncherItemSharedMove () {
-				if (!window.confirm(OLSKLocalized('KVCWriteLauncherItemSharedMoveConfirmText'))) {
+				if (!window.confirm(OLSKLocalized(mod.DataIsNative() ? 'KVCWriteLauncherItemNativeMoveConfirmText' : 'KVCWriteLauncherItemSharedMoveConfirmText'))) {
 					return;
 				}
 
 				return mod.ControlSharedMove();
 			},
 			LCHRecipeIsExcluded () {
-				return !mod._ValueShared || !mod._OLSKCatalog.modPublic._OLSKCatalogDataItemsAll().some(function (e) {
-					return !e.KVCNoteIsShared;
-				});
+				return !mod._ValueShared || !mod._ValueShared.KVCSharedCanMove(mod._OLSKCatalog.modPublic._OLSKCatalogDataItemsAll());
 			},
 		}]);
 
@@ -367,6 +370,16 @@ const mod = {
 		return `${ OLSKTransport.OLSKTransportExportBasename() }.zip`;
 	},
 
+	// Whether the storage has a format of its own for notes.
+	DataIsNative () {
+		return !!mod._ValueShared && mod._ValueShared.KVCSharedIsNative();
+	},
+
+	// The text of an open note does not change while the person types.
+	DataIsTyping (inputData) {
+		return !!mod._ValueSaveNoteThrottleMap[inputData] || Date.now() - (mod._ValueSaveNoteDateMap[inputData] || 0) < 5000;
+	},
+
 	DataIsMobile () {
 		return window.innerWidth <= 760;
 	},
@@ -403,6 +416,8 @@ const mod = {
 	// CONTROL
 
 	ControlNoteSave(inputData) {
+		mod._ValueSaveNoteDateMap[inputData.KVCNoteID] = Date.now();
+
 		OLSKThrottle.OLSKThrottleMappedTimeout(mod._ValueSaveNoteThrottleMap, inputData.KVCNoteID, {
 			OLSKThrottleDuration: 500,
 			async OLSKThrottleCallback () {
@@ -425,6 +440,11 @@ const mod = {
 			OLSKThrottle.OLSKThrottleMappedTimeout(mod._ValueSavePublishThrottleMap, inputData.KVCNoteID, {
 				OLSKThrottleDuration: 1500,
 				OLSKThrottleCallback () {
+					// It may have become a separate note that is not public.
+					if (!KVCNote.KVCNoteIsMarkedPublic(inputData)) {
+						return;
+					}
+
 					mod.ControlNotePublish(inputData);
 				},
 			});
@@ -603,13 +623,23 @@ const mod = {
 		client.reconnect();
 	},
 
-	async ControlSharedMove () {
-		// Store edits that are still waiting before their notes move.
+	// Store edits that are still waiting.
+	async ControlSharedFlush () {
 		await Promise.all(Object.values(mod._ValueSaveNoteThrottleMap).filter(function (e) {
 			return e._OLSKThrottleTimeoutID;
 		}).map(OLSKThrottle.OLSKThrottleSkip));
 
-		const moved = await mod._ValueShared.KVCSharedMove();
+		return mod._ValueShared.KVCSharedIdle();
+	},
+
+	async ControlSharedMove () {
+		await mod.ControlSharedFlush();
+
+		let stayed = 0;
+		const moved = await mod._ValueShared.KVCSharedMove(function (item, error) {
+			stayed += 1;
+			console.warn('Not moved', item.KVCNoteID, error);
+		});
 
 		if (moved[mod.DataSetting('KVCSettingPublicRootPageID')]) {
 			await mod.ValueSetting('KVCSettingPublicRootPageID', moved[mod.DataSetting('KVCSettingPublicRootPageID')]);
@@ -623,7 +653,39 @@ const mod = {
 		});
 		OLSKLocalStorage.OLKSLocalStorageSet(window.localStorage, 'KVC_VERSION_MAP', mod._ValueVersionMap);
 
+		if (stayed) {
+			window.alert(OLSKString.OLSKStringFormatted(OLSKLocalized('KVCWriteLauncherItemNativeMoveStayedText'), stayed.toString()));
+		}
+
+		await mod.ControlSharedFlush();
+
 		window.location.reload();
+	},
+
+	async ControlNativeOpen (inputData) {
+		const address = await mod._ValueShared.KVCSharedAddress(inputData.KVCNoteID);
+
+		if (/^https?:/.test(address || '')) {
+			window.open(address);
+		}
+	},
+
+	// Settings are the same on all devices, while a note that was made here has an
+	// id of its own until it was sent.
+	async ControlNativeRootPage () {
+		const setting = mod._ValueSettingsAll && mod.DataSetting('KVCSettingPublicRootPageID');
+
+		if (!setting || await mod._ValueShared.KVCSharedStoredID(setting) === setting) {
+			return;
+		}
+
+		const stored = (await mod._ValueZDRWrap.App.KVCSetting.KVCSettingList()).find(function (e) {
+			return e.KVCSettingKey === 'KVCSettingPublicRootPageID';
+		});
+
+		if (stored && stored.KVCSettingValue === setting) {
+			await mod.ValueSetting('KVCSettingPublicRootPageID', setting);
+		}
 	},
 
 	ControlRevealArchive () {
@@ -868,6 +930,10 @@ const mod = {
 
 	KVCWriteDetailDispatchDebug () {
 		const item = mod._OLSKCatalog.modPublic.OLSKCatalogDataItemSelected();
+		if (item.KVCNoteIsNative) {
+			return mod.ControlNativeOpen(item);
+		}
+
 		const url = `https://inspektor.5apps.com/inspect?path=${ encodeURIComponent(item.KVCNoteIsShared ? `documents/notes/${ item.KVCNoteID }` : `wikiavec/${ KVCNote.KVCNoteObjectPath(item) }`) }`;
 
 		if (OLSK_SPEC_UI()) {
@@ -905,13 +971,32 @@ const mod = {
 	},
 
 	async OLSKTransportDispatchImportJSON (inputData) {
-		await mod._ValueZDRWrap.App.KVCTransport.KVCTransportImport(OLSKRemoteStorage.OLSKRemoteStoragePostJSONParse(inputData));
+		const items = OLSKRemoteStorage.OLSKRemoteStoragePostJSONParse(inputData);
+		const setting = (items.KVCSetting || []).find(function (e) {
+			return e.KVCSettingKey === 'KVCSettingPublicRootPageID';
+		});
+		const rootPage = setting && (items.KVCNote || []).find(function (e) {
+			return e.KVCNoteID === setting.KVCSettingValue;
+		});
+		const rootPageID = rootPage && rootPage.KVCNoteID;
+
+		await mod._ValueZDRWrap.App.KVCTransport.KVCTransportImport(items);
+
+		// A restored note can have another id than before.
+		if (rootPage && rootPage.KVCNoteID !== rootPageID) {
+			await mod.ValueSetting('KVCSettingPublicRootPageID', rootPage.KVCNoteID);
+		}
+
 		await mod.SetupCatalog();
 	},
 
 	async OLSKTransportDispatchExportInput () {
 		return mod._ValueZDRWrap.App.KVCTransport.KVCTransportExport({
-			KVCNote: mod._OLSKCatalog.modPublic._OLSKCatalogDataItemsAll(),
+			KVCNote: await Promise.all(mod._OLSKCatalog.modPublic._OLSKCatalogDataItemsAll().map(async function (e) {
+				return e.KVCNoteIsNative ? Object.assign({}, e, {
+					KVCNoteID: await mod._ValueShared.KVCSharedStoredID(e.KVCNoteID),
+				}) : e;
+			})),
 			KVCSetting: await mod._ValueZDRWrap.App.KVCSetting.KVCSettingList(),
 		});
 	},
@@ -972,6 +1057,28 @@ const mod = {
 	ZDRParamDispatchError (error) {
 		mod._ValueCloudErrorText = error.message;
 		mod._ValueCloudCanRenew = error.name === 'Unauthorized';
+	},
+
+	KVCNativeDispatchStatus (inputData) {
+		// Being offline is not a problem, everything is on this device.
+		const error = window.navigator.onLine && inputData.error;
+		const refused = inputData.errors.length ? inputData.errors[0].error : '';
+
+		mod._ValueNativeErrorText = window.navigator.onLine && refused || error && inputData.unsent ? OLSKString.OLSKStringFormatted(OLSKLocalized('KVCWriteNativeErrorText'), refused || error) : '';
+
+		if (error) {
+			mod._ValueCloudErrorText = mod._ValueNativeCloudErrorText = error;
+		} else if (mod._ValueNativeCloudErrorText) {
+			if (mod._ValueCloudErrorText === mod._ValueNativeCloudErrorText) {
+				mod._ValueCloudErrorText = null;
+			}
+
+			mod._ValueNativeCloudErrorText = null;
+		}
+
+		if (inputData.connected && !inputData.syncing) {
+			mod.ControlNativeRootPage().catch(mod.ZDRParamDispatchError);
+		}
 	},
 
 	ZDRParamDispatchWriteError (error) {
@@ -1136,12 +1243,14 @@ const mod = {
 			return;
 		}
 
-		mod._ValueShared = KVCShared.KVCSharedAttach(mod._ValueZDRWrap, client.documents.notes);
+		mod._ValueShared = KVCShared.KVCSharedAttach(mod._ValueZDRWrap, client.documents.notes, KVCNative.KVCNativeSession(client));
 		mod._ValueShared.KVCSharedListen(client.wikiavec.privateClient, {
 			ParamCreate: mod.ZDRSchemaDispatchSyncCreateNote,
 			ParamUpdate: mod.ZDRSchemaDispatchSyncUpdateNote,
 			ParamDelete: mod.ZDRSchemaDispatchSyncDeleteNote,
 			ParamError: mod.ZDRParamDispatchError,
+			ParamStatus: mod.KVCNativeDispatchStatus,
+			ParamIsBusy: mod.DataIsTyping,
 		});
 	},
 
@@ -1168,6 +1277,10 @@ const mod = {
 		mod._ValueSettingsAll = Object.fromEntries((await mod._ValueZDRWrap.App.KVCSetting.KVCSettingList()).map(function (e) {
 			return [e.KVCSettingKey, e.KVCSettingValue];
 		}));
+
+		if (mod._ValueShared && mod.DataSetting('KVCSettingPublicRootPageID')) {
+			mod._ValueSettingsAll.KVCSettingPublicRootPageID = await mod._ValueShared.KVCSharedLocalID(mod.DataSetting('KVCSettingPublicRootPageID'));
+		}
 	},
 
 	SetupValueVersionsMap () {
@@ -1312,7 +1425,7 @@ import OLSKUIAssets from 'OLSKUIAssets';
 		OLSKAppToolbarDispatchApropos={ mod.OLSKAppToolbarDispatchApropos }
 		OLSKAppToolbarDispatchTongue={ mod.OLSKAppToolbarDispatchTongue }
 		OLSKAppToolbarGuideURL={ window.OLSKCanonical('KVCGuideRoute') }
-		OLSKAppToolbarErrorText={ mod._OLSKAppToolbarErrorText }
+		OLSKAppToolbarErrorText={ mod._OLSKAppToolbarErrorText || mod._ValueNativeErrorText }
 		OLSKAppToolbarCloudConnected={ !!mod._ValueCloudIdentity }
 		OLSKAppToolbarCloudOffline={ mod._ValueCloudIsOffline }
 		OLSKAppToolbarCloudError={ !!mod._ValueCloudErrorText }

@@ -24,3 +24,7 @@ KVCWriteLauncherItemRemoveCustomTemplateText: Eliminer gabarit personalisé
 KVCWriteLauncherItemSharedEnableText: Ouvrir et partager les notes avec d’autres applications
 KVCWriteLauncherItemSharedMoveText: Déplacer mes notes vers le dossier que d’autres applications peuvent ouvrir
 KVCWriteLauncherItemSharedMoveConfirmText: "Toutes les notes du dossier propre à Hyperdraft seront déplacées vers le dossier utilisé par Litewrite et Notes Together. Les anciennes versions de Hyperdraft ne les afficheront plus. Continuer ?"
+KVCWriteLauncherItemNativeMoveText: "Déplacer mes notes vers le format utilisé par d’autres applications de ce stockage"
+KVCWriteLauncherItemNativeMoveConfirmText: "Toutes les anciennes notes seront déplacées vers le format que ce stockage prévoit pour les notes, afin que d’autres applications puissent les ouvrir. Les anciennes versions de Hyperdraft ne les afficheront plus. Continuer ?"
+KVCWriteLauncherItemNativeMoveStayedText: "Notes restées où elles étaient : %@. Tout leur contenu n’a pas pu être enregistré au nouvel emplacement. Vous pouvez toujours les lire et les modifier ici."
+KVCWriteNativeErrorText: "Certaines modifications sont uniquement sur cet appareil : %@"
