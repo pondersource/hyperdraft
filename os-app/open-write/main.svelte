@@ -13,6 +13,7 @@ import RemoteStorage from 'remotestoragejs';
 import Widget from 'remotestorage-widget';
 import { storageApiKeys } from '../_shared/storage-providers.js';
 import { configureProviderRedirects } from '../_shared/provider-redirects.js';
+import { openDuringLWSRedirect } from '../_shared/lws-redirect.js';
 import KVCTemplate from '../_shared/KVCTemplate/main.js';
 import OLSKString from 'OLSKString';
 import OLSKLanguageSwitcher from 'OLSKLanguageSwitcher';
@@ -1010,7 +1011,7 @@ const mod = {
 	DataStorageClient (inputData) {
 		return zerodatawrap.ZDRWrap({
 			ZDRParamLibrary: (function() {
-				return RemoteStorage;
+				return openDuringLWSRedirect(RemoteStorage);
 			})(),
 			ZDRParamScopes: [{
 				ZDRScopeKey: 'App',
