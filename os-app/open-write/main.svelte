@@ -4,6 +4,7 @@ import OLSKThrottle from 'OLSKThrottle';
 import KVCNote from '../_shared/KVCNote/main.js';
 import KVCSetting from '../_shared/KVCSetting/main.js';
 import KVCTransport from '../_shared/KVCTransport/main.js';
+import KVCShared from '../_shared/KVCShared/main.js';
 import { OLSK_SPEC_UI } from 'OLSKSpec';
 import OLSKRemoteStorage from 'OLSKRemoteStorage';
 import OLSKObject from 'OLSKObject';
@@ -120,7 +121,31 @@ const mod = {
 			ParamWindow: window,
 			ParamMod: mod,
 			ParamSpecUI: OLSK_SPEC_UI(),
-		}));
+		})).concat([{
+			LCHRecipeSignature: 'KVCWriteLauncherItemSharedEnable',
+			LCHRecipeName: OLSKLocalized('KVCWriteLauncherItemSharedEnableText'),
+			LCHRecipeCallback: function KVCWriteLauncherItemSharedEnable () {
+				mod.ControlSharedEnable();
+			},
+			LCHRecipeIsExcluded () {
+				return !!mod._ValueShared;
+			},
+		}, {
+			LCHRecipeSignature: 'KVCWriteLauncherItemSharedMove',
+			LCHRecipeName: OLSKLocalized('KVCWriteLauncherItemSharedMoveText'),
+			LCHRecipeCallback: function KVCWriteLauncherItemSharedMove () {
+				if (!window.confirm(OLSKLocalized('KVCWriteLauncherItemSharedMoveConfirmText'))) {
+					return;
+				}
+
+				return mod.ControlSharedMove();
+			},
+			LCHRecipeIsExcluded () {
+				return !mod._ValueShared || !mod._OLSKCatalog.modPublic._OLSKCatalogDataItemsAll().some(function (e) {
+					return !e.KVCNoteIsShared;
+				});
+			},
+		}]);
 
 		if (mod._ValueCloudIdentity && mod._ValueZDRWrap.ZDRStorageClient().backend !== 'googledrive') {
 			let count = 0;
@@ -568,6 +593,38 @@ const mod = {
 		mod.ControlLocalVersion();
 	},
 
+	// Permission for the shared folder takes a new sign-in.
+	ControlSharedEnable () {
+		const client = mod._ValueZDRWrap.ZDRStorageClient();
+
+		KVCShared.KVCSharedEnable(window.localStorage);
+		KVCShared.KVCSharedClaim(client);
+		client.reconnect();
+	},
+
+	async ControlSharedMove () {
+		// Store edits that are still waiting before their notes move.
+		await Promise.all(Object.values(mod._ValueSaveNoteThrottleMap).filter(function (e) {
+			return e._OLSKThrottleTimeoutID;
+		}).map(OLSKThrottle.OLSKThrottleSkip));
+
+		const moved = await mod._ValueShared.KVCSharedMove();
+
+		if (moved[mod.DataSetting('KVCSettingPublicRootPageID')]) {
+			await mod.ValueSetting('KVCSettingPublicRootPageID', moved[mod.DataSetting('KVCSettingPublicRootPageID')]);
+		}
+
+		Object.entries(moved).forEach(function ([key, value]) {
+			if (mod._ValueVersionMap[key]) {
+				mod._ValueVersionMap[value] = mod._ValueVersionMap[key];
+				delete mod._ValueVersionMap[key];
+			}
+		});
+		OLSKLocalStorage.OLKSLocalStorageSet(window.localStorage, 'KVC_VERSION_MAP', mod._ValueVersionMap);
+
+		window.location.reload();
+	},
+
 	ControlRevealArchive () {
 		mod._ValueRevealArchiveIsVisible = false;
 	},
@@ -809,7 +866,8 @@ const mod = {
 	},
 
 	KVCWriteDetailDispatchDebug () {
-		const url = `https://inspektor.5apps.com/inspect?path=wikiavec%2F${ encodeURIComponent(KVCNote.KVCNoteObjectPath(mod._OLSKCatalog.modPublic.OLSKCatalogDataItemSelected())) }`;
+		const item = mod._OLSKCatalog.modPublic.OLSKCatalogDataItemSelected();
+		const url = `https://inspektor.5apps.com/inspect?path=${ encodeURIComponent(item.KVCNoteIsShared ? `documents/notes/${ item.KVCNoteID }` : `wikiavec/${ KVCNote.KVCNoteObjectPath(item) }`) }`;
 
 		if (OLSK_SPEC_UI()) {
 			window.FakeWindowOpen = url;
@@ -1009,9 +1067,18 @@ const mod = {
 
 	DataStorageClient (inputData) {
 		return zerodatawrap.ZDRWrap({
-			ZDRParamLibrary: (function() {
-				return RemoteStorage;
-			})(),
+			ZDRParamLibrary: class extends RemoteStorage {
+				constructor (config) {
+					// The library removes a login link from the address.
+					const isEnabled = KVCShared.KVCSharedIsEnabled(window.localStorage, window.location.hash);
+
+					super(config);
+
+					if (isEnabled) {
+						KVCShared.KVCSharedClaim(this);
+					}
+				}
+			},
 			ZDRParamScopes: [{
 				ZDRScopeKey: 'App',
 				ZDRScopeDirectory: 'wikiavec',
@@ -1045,6 +1112,7 @@ const mod = {
 	async SetupStorageClient() {
 		RemoteStorage.Atomic.loadSDK = () => import(/* @vite-ignore */ new URL('/atomic-sdk/index.mjs', window.location.origin).href);
 		mod._ValueZDRWrap = await mod.DataStorageClient(zerodatawrap.ZDRPreferenceProtocol(zerodatawrap.ZDRProtocolRemoteStorage()));
+		mod.SetupShared();
 		mod._ValueZDRWrap.ZDRStorageClient().setApiKeys(storageApiKeys);
 		configureProviderRedirects(mod._ValueZDRWrap.ZDRStorageClient(), '/write/');
 		mod._ValueStorageWidget = new Widget(mod._ValueZDRWrap.ZDRStorageClient(), {
@@ -1057,6 +1125,22 @@ const mod = {
 		mod._ValueZDRWrap.ZDRStorageClient().on('disconnected', () => {
 			mod._ValueCloudIdentity = null;
 			zerodatawrap.ZDRPreferenceProtocolClear();
+		});
+	},
+
+	SetupShared () {
+		const client = mod._ValueZDRWrap.ZDRStorageClient();
+
+		if (!client.documents) {
+			return;
+		}
+
+		mod._ValueShared = KVCShared.KVCSharedAttach(mod._ValueZDRWrap, client.documents.notes);
+		mod._ValueShared.KVCSharedListen(client.wikiavec.privateClient, {
+			ParamCreate: mod.ZDRSchemaDispatchSyncCreateNote,
+			ParamUpdate: mod.ZDRSchemaDispatchSyncUpdateNote,
+			ParamDelete: mod.ZDRSchemaDispatchSyncDeleteNote,
+			ParamError: mod.ZDRParamDispatchError,
 		});
 	},
 

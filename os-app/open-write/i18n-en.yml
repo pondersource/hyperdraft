@@ -21,3 +21,6 @@ KVCWriteLauncherItemRemoveCustomDomainText: Remove custom domain name
 KVCWriteLauncherItemConfigureCustomTemplateText: Configure custom template
 KVCWriteTemplateModalTitleText: Custom template
 KVCWriteLauncherItemRemoveCustomTemplateText: Remove custom template
+KVCWriteLauncherItemSharedEnableText: Open and share notes with other apps
+KVCWriteLauncherItemSharedMoveText: Move my notes to the folder that other apps can open
+KVCWriteLauncherItemSharedMoveConfirmText: "This moves all notes in Hyperdraft’s own folder to the folder that Litewrite and Notes Together use. Older versions of Hyperdraft will not show them any more. Continue?"

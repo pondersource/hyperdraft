@@ -16,3 +16,13 @@ Use Node.js 22 and `npm ci`.
 - `node --test acceptance/atomic-view.test.cjs` for the Atomic version
 - For the interface tests, build with `OLSK_ROLLUP_SCAFFOLD_CI=1`; see
   [README.md](README.md)
+
+## Notes shared with other apps
+
+- Hyperdraft can use the folder that Litewrite and Notes Together use
+  (`documents/notes`), through `@pondersource/notes-module` from
+  [data-modules](https://github.com/pondersource/data-modules). The code is in
+  `os-app/_shared/KVCShared`.
+- Notes in Hyperdraft's own folder stay there until the person moves them, and a
+  connection without permission for the shared folder keeps working without it.
+- Archived and published state of a shared note is in `wikiavec/kvc_shared`.
