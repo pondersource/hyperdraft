@@ -1065,7 +1065,7 @@ const mod = {
 		const error = window.navigator.onLine && inputData.error;
 		const refused = inputData.errors.length ? inputData.errors[0].error : '';
 
-		mod._ValueNativeErrorText = window.navigator.onLine && refused || error && inputData.unsent ? OLSKString.OLSKStringFormatted(OLSKLocalized('KVCWriteNativeErrorText'), refused || error) : '';
+		mod._ValueNativeErrorText = refused || error && inputData.unsent ? OLSKString.OLSKStringFormatted(OLSKLocalized('KVCWriteNativeErrorText'), refused || error) : '';
 
 		if (error) {
 			mod._ValueCloudErrorText = mod._ValueNativeCloudErrorText = error;
