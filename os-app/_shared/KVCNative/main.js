@@ -13,7 +13,6 @@ import { notesSession } from '@pondersource/notes-module/session';
 
 const kOwnFields = ['KVCNoteIsArchived', 'KVCNoteIsPublic', 'KVCNotePublishDate', 'KVCNotePublicID'];
 const kPublicFields = kOwnFields.slice(1);
-const kDates = ['KVCNoteCreationDate', 'KVCNoteModificationDate'];
 const kUntitled = 'Untitled';
 
 const uDate = function (...values) {
@@ -62,6 +61,7 @@ const mod = {
 		const waiting = new Set(); // KVCNoteID of notes with own state and no address yet
 		const lost = new Set(); // pages that went with the other version of a note
 		const adopted = new Set(); // ids that KVCNativeAdopt returned
+		const created = new Map(); // KVCNoteID to the date in the own state, see uRead
 
 		let session, params, previous, isListed = false, last = Promise.resolve();
 
@@ -118,13 +118,13 @@ const mod = {
 
 		previous = session.current;
 
-		// Atomic has no place for the dates of a note.
-		const isUndated = function () {
+		// Atomic has no place for the date of the last edit.
+		const isAtomic = function () {
 			return session.backend === 'atomic';
 		};
 
 		const uFields = function (inputData) {
-			return Object.fromEntries(kOwnFields.concat(isUndated() ? kDates : []).filter(function (e) {
+			return Object.fromEntries(kOwnFields.concat(isAtomic() ? ['KVCNoteModificationDate'] : []).filter(function (e) {
 				return inputData[e];
 			}).map(function (e) {
 				return [e, inputData[e]];
@@ -160,7 +160,7 @@ const mod = {
 			};
 		};
 
-		const uRead = async function (inputData) {
+		const uReadState = async function (inputData) {
 			const paths = await uPaths(inputData);
 			const shared = paths.shared && await wrap.App.ZDRStorageReadObject(paths.shared);
 
@@ -183,11 +183,29 @@ const mod = {
 			return device || {};
 		};
 
+		const uRead = async function (inputData) {
+			const outputData = await uReadState(inputData);
+
+			// Before Atomic rows got the creation date of the note, it was kept here. Such
+			// a row has the date on which it was made itself.
+			if (isAtomic() && outputData.KVCNoteCreationDate) {
+				created.set(keys.get(inputData.id), outputData.KVCNoteCreationDate);
+			}
+
+			return outputData;
+		};
+
 		const uWrite = async function (entry, inputData) {
 			const fields = uFields(inputData);
+			const stored = await uRead(entry);
+			const KVCNoteCreationDate = created.get(keys.get(entry.id));
 
-			if (JSON.stringify(uFields(await uRead(entry))) === JSON.stringify(fields)) {
+			if (JSON.stringify(uFields(stored)) === JSON.stringify(fields) && (stored.KVCNoteCreationDate || !KVCNoteCreationDate)) {
 				return;
+			}
+
+			if (KVCNoteCreationDate) {
+				Object.assign(fields, { KVCNoteCreationDate });
 			}
 
 			const paths = await uPaths(entry);
@@ -219,39 +237,43 @@ const mod = {
 			entry.nativeId ? addresses.set(key, entry.nativeId) : addresses.delete(key);
 		};
 
-		// After a sync, notes may have got an address.
+		// The note may have got an address since the app saw it.
+		const uReaddress = async function (items, entry) {
+			const key = keys.get(entry.id);
+
+			if (!entry.nativeId || entry.nativeId === addresses.get(key) || !shown.has(key) || uIsSplit(items, entry)) {
+				return;
+			}
+
+			if (waiting.has(key)) {
+				await uRead(entry);
+				waiting.delete(key);
+			}
+
+			// It was deleted elsewhere and changed here, and got a new address.
+			if (addresses.has(key)) {
+				await uWrite(entry, shown.get(key).item);
+			}
+
+			uAddress(entry);
+		};
+
 		const uSettle = async function () {
 			const items = await uEntries();
 
 			for (const entry of items) {
-				const key = keys.get(entry.id);
-
-				if (!entry.nativeId || entry.nativeId === addresses.get(key) || !shown.has(key) || uIsSplit(items, entry)) {
-					continue;
-				}
-
-				if (waiting.has(key)) {
-					await uRead(entry);
-					waiting.delete(key);
-				}
-
-				// It was deleted elsewhere and changed here, and got a new address.
-				if (addresses.has(key)) {
-					await uWrite(entry, shown.get(key).item);
-				}
-
-				uAddress(entry);
+				await uReaddress(items, entry);
 			}
 		};
 
 		const uNote = function (entry, fields) {
-			const created = uDate(entry.record.created, fields.KVCNoteCreationDate, entry.record.lastEdited);
+			const KVCNoteCreationDate = uDate(created.get(keys.get(entry.id)), entry.record.created, fields.KVCNoteCreationDate, entry.record.lastEdited);
 
 			return Object.assign({
 				KVCNoteID: keys.get(entry.id),
 				KVCNoteBody: entry.record.content,
-				KVCNoteCreationDate: created,
-				KVCNoteModificationDate: uDate(entry.record.lastEdited, fields.KVCNoteModificationDate, created),
+				KVCNoteCreationDate,
+				KVCNoteModificationDate: uDate(entry.record.lastEdited, fields.KVCNoteModificationDate, KVCNoteCreationDate),
 			}, Object.fromEntries(kOwnFields.filter(function (e) {
 				return fields[e];
 			}).map(function (e) {
@@ -281,13 +303,18 @@ const mod = {
 		// Tell the app about a note, unless it has all of this already.
 		const report = function (id) {
 			return inOrder(async function () {
-				const entry = (await uEntries()).find(function (e) {
+				const items = await uEntries();
+				const entry = items.find(function (e) {
 					return e.id === id;
 				});
 				const key = keys.get(id) || await mod.KVCNativeKey(id);
+
+				// This reads what is stored under the address, so that has to be there.
+				entry && await uReaddress(items, entry);
+
 				const item = entry && uNote(entry, await uRead(entry));
 
-				if (entry && shown.has(key) && uIsSplit(await uEntries(), entry)) {
+				if (entry && shown.has(key) && uIsSplit(items, entry)) {
 					lost.add(uPage(shown.get(key).item));
 				}
 
@@ -410,7 +437,6 @@ const mod = {
 					}
 
 					await uWrite(entry, Object.assign({}, inputData, {
-						KVCNoteCreationDate: uDate(record.created),
 						KVCNoteModificationDate: uDate(record.lastEdited),
 					}));
 
@@ -452,7 +478,9 @@ const mod = {
 					if (entry.record.content !== content) {
 						// Another version came in that the person has not seen.
 						if (shown.has(key) && shown.get(key).content !== entry.record.content) {
-							report((await uCreate(Object.assign({}, entry.record))).id);
+							report((await uCreate(Object.assign({}, entry.record, created.has(key) ? {
+								created: uDate(created.get(key)).toISOString(),
+							} : {}))).id);
 						}
 
 						const { title } = entry.record;
@@ -507,7 +535,7 @@ const mod = {
 				return inOrder(async function () {
 					const before = await uEntries();
 					const id = await session.current.adopt(record, {
-						except: isUndated() ? ['created', 'lastEdited'] : [],
+						except: isAtomic() ? ['lastEdited'] : [],
 					});
 					const entry = (await uEntries()).find(function (e) {
 						return e.id === id;

@@ -6,9 +6,11 @@ const KVCShared = require('../KVCShared/main.js').default;
 const KVCTransport = require('../KVCTransport/main.js').default;
 const OLSKRemoteStorage = require('OLSKRemoteStorage');
 const { notesSession } = require('@pondersource/notes-module/session');
-const mod = require('./main.js').default;
+const KVCNative = require('./main.js').default;
 
 const kPod = 'https://pod.example/';
+const kAtomic = 'https://atomicdata.dev/properties/';
+const kRowDate = new Date('2026-12-01T00:00:00Z');
 
 // Enough of a Solid server for the module, with conditional requests.
 const uPod = function () {
@@ -86,6 +88,45 @@ const uClient = function (pod, ...backend) {
 		on: (type, callback) => (listeners[type] = listeners[type] || []).push(callback),
 		removeEventListener () {},
 		emit: (type) => (listeners[type] || []).forEach((e) => e()),
+	};
+};
+
+// Enough of the store of Atomic for the module.
+const uRows = function () {
+	const rows = new Map();
+	let count = 0;
+
+	const uResource = function (subject, values) {
+		return {
+			subject,
+			get: (property) => values[property],
+			set: async (property, value) => values[property] = value,
+			remove: (property) => delete values[property],
+			async save () {
+				rows.set(subject, Object.assign({
+					[kAtomic + 'createdAt']: kRowDate.getTime(),
+				}, values));
+				return 'persisted';
+			},
+			destroy: async () => rows.delete(subject),
+		};
+	};
+
+	return {
+		rows,
+		notes: () => Array.from(rows.values()).filter((e) => kAtomic + 'description' in e),
+		async getResource (subject) {
+			if (!rows.has(subject)) {
+				throw Object.assign(new Error('Not found'), { type: 'NotFound' });
+			}
+
+			return uResource(subject, Object.assign({}, rows.get(subject)));
+		},
+		newResource: async ({ parent, isA, propVals }) => uResource('did:ad:' + (count += 1), Object.assign({
+			[kAtomic + 'parent']: parent,
+			[kAtomic + 'isA']: isA,
+		}, propVals)),
+		query: async ({ property, value }) => Array.from(rows).filter(([, e]) => [e[property]].flat().includes(value)).map(([e]) => e),
 	};
 };
 
@@ -511,6 +552,128 @@ describe('KVCNative', function test_KVCNative() {
 			equal(stayed.length, 1);
 			deepEqual(await device.bodies(), ['alfa']);
 			equal((await device.own.KVCNoteList()).length, 1);
+		});
+
+	});
+
+	context('Atomic', function () {
+
+		const kCreated = new Date('2020-01-01T10:00:00Z');
+		const kEdited = new Date('2021-01-01T00:00:00Z');
+
+		const uAtomic = function (store) {
+			return Object.assign(uClient(null, 'atomic'), {
+				atomic: {
+					getNativeConnection: async () => ({ backend: 'atomic', store, parent: 'did:ad:drive' }),
+				},
+			});
+		};
+		const uState = async function (device) {
+			return Promise.all((await device.paths()).filter((e) => e.includes('kvc_native/')).map((e) => device.wrap.App.ZDRStorageReadObject(e)));
+		};
+		// A note as it was saved when Atomic rows did not get the date.
+		const uEarlier = async function (store, device) {
+			const row = await store.newResource({
+				parent: 'did:ad:table',
+				isA: ['https://atomicdata.dev/classes/Article'],
+				propVals: { [kAtomic + 'name']: 'alfa', [kAtomic + 'description']: 'alfa' },
+			});
+			await row.save();
+			await device.wrap.App.ZDRStorageWriteObject(KVCNative.KVCNativeOwnPath(await KVCNative.KVCNativeKey(row.subject)), {
+				KVCNoteCreationDate: kCreated,
+				KVCNoteModificationDate: kEdited,
+			});
+			await device.sync();
+			return row.subject;
+		};
+
+		it('stores the creation date in the row and only the edit date apart', async function() {
+			const store = uRows();
+			const device = await uDevice(null, uAtomic(store));
+			const item = await device.App.KVCNoteCreate({ KVCNoteBody: 'alfa', KVCNoteCreationDate: kCreated });
+			await device.sync();
+
+			deepEqual(store.notes().map((e) => e[kAtomic + 'createdAt']), [kCreated.getTime()]);
+			deepEqual(await uState(device), [{ KVCNoteModificationDate: item.KVCNoteModificationDate }]);
+			deepEqual(await device.App.KVCNoteList(), [item]);
+
+			item.KVCNoteBody = 'alfa bravo';
+			await device.App.KVCNoteUpdate(item);
+			await device.sync();
+			deepEqual(store.notes().map((e) => e[kAtomic + 'createdAt']), [kCreated.getTime()]);
+
+			// Another device needs nothing else for the creation date.
+			const other = await uDevice(null, uAtomic(store));
+			deepEqual((await other.App.KVCNoteList()).map((e) => e.KVCNoteCreationDate), [kCreated]);
+		});
+
+		it('keeps showing the date that was stored apart earlier', async function() {
+			const store = uRows();
+			const device = await uDevice(null, uAtomic(store));
+			await uEarlier(store, device);
+			const [item] = await device.App.KVCNoteList();
+			deepEqual([item.KVCNoteCreationDate, item.KVCNoteModificationDate], [kCreated, kEdited]);
+
+			item.KVCNoteBody = 'alfa bravo';
+			await device.App.KVCNoteUpdate(Object.assign(item, { KVCNoteIsArchived: true }));
+			await device.sync();
+			deepEqual((await uState(device)).map((e) => e.KVCNoteCreationDate), [kCreated]);
+
+			const other = await uDevice(null, uAtomic(store));
+			await uCopyState(device, other);
+			deepEqual(await other.App.KVCNoteList(), [Object.assign(item, {
+				KVCNoteID: (await other.App.KVCNoteList())[0].KVCNoteID,
+			})]);
+		});
+
+		it('keeps the state and an earlier date when the note was deleted elsewhere and changed here', async function() {
+			const store = uRows();
+			const device = await uDevice(null, uAtomic(store));
+			const subject = await uEarlier(store, device);
+			const [item] = await device.App.KVCNoteList();
+			await device.App.KVCNoteUpdate(Object.assign(item, { KVCNoteIsArchived: true }));
+			store.rows.delete(subject);
+
+			item.KVCNoteBody = 'alfa bravo';
+			await device.App.KVCNoteUpdate(item);
+			await device.sync();
+			equal(store.notes().length, 1);
+
+			device.session.close();
+			await device.attach();
+			deepEqual((await device.App.KVCNoteList()).map((e) => [e.KVCNoteBody, e.KVCNoteCreationDate, e.KVCNoteIsArchived]), [['alfa bravo', kCreated, true]]);
+		});
+
+		it('keeps an earlier date in both versions after a change in two places', async function() {
+			const store = uRows();
+			const device = await uDevice(null, uAtomic(store));
+			const subject = await uEarlier(store, device);
+			const [item] = await device.App.KVCNoteList();
+			device.busy.add(item.KVCNoteID);
+			store.rows.get(subject)[kAtomic + 'description'] = 'alfa elsewhere';
+			await device.sync();
+
+			item.KVCNoteBody = 'alfa here';
+			await device.App.KVCNoteUpdate(item);
+			await device.sync();
+			deepEqual((await device.App.KVCNoteList()).map((e) => [e.KVCNoteBody, e.KVCNoteCreationDate]).sort(), [['alfa elsewhere', kCreated], ['alfa here', kCreated]]);
+		});
+
+		it('moves notes with a date in another notation of the same time', async function() {
+			const store = uRows();
+			const device = await uDevice(null, uAtomic(store));
+			await device.own.KVCNoteCreate({ KVCNoteBody: 'alfa', KVCNoteCreationDate: kCreated, KVCNoteModificationDate: kEdited });
+			await device.notes.set('bravo', { title: 'bravo', content: 'bravo', created: '2020-01-01T12:00:00+02:00', lastEdited: kEdited.getTime() });
+			await device.notes.set('charlie', { title: 'charlie', content: 'charlie', created: '2020-01-01T10:00:00Z', lastEdited: kEdited.getTime() });
+
+			const stayed = [];
+			await device.shared.KVCSharedMove((...e) => stayed.push(e));
+			deepEqual(stayed, []);
+			deepEqual(await device.own.KVCNoteList(), []);
+			deepEqual(await device.notes.getAll(false), {});
+			deepEqual(store.notes().map((e) => e[kAtomic + 'createdAt']), Array(3).fill(kCreated.getTime()));
+			deepEqual(await uState(device), Array(3).fill({ KVCNoteModificationDate: kEdited }));
+			deepEqual((await device.App.KVCNoteList()).map((e) => [e.KVCNoteCreationDate, e.KVCNoteModificationDate]), Array(3).fill([kCreated, kEdited]));
 		});
 
 	});
