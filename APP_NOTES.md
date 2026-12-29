@@ -47,7 +47,11 @@ Use Node.js 22 and `npm ci`.
   address of the note, because every device knows that address. A note that was not
   sent yet has no address. Its state is under a hash of its id on this device and
   moves when the note is sent.
-- Atomic has no place for the dates of a note. They are kept with that state.
+- On Atomic the creation date is in the row itself (`createdAt`), so other apps see
+  it. There is no published property for the date of the last edit, so that is kept
+  with that state. Notes that were saved there with notes module 0.2.1 or older have
+  their creation date with that state too. It stays there and goes before the date
+  of the row, which is when the row was made.
 - If a note changed in two places, both versions stay. The page on the web and the
   home page setting stay with the version that was in the storage.
 - If two devices changed the same note, the newest version wins. When that is the
